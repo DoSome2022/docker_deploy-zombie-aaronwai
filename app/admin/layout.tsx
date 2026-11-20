@@ -1,0 +1,23 @@
+import { redirect } from "next/navigation";
+import { currentUser } from "@/lib/auth";
+import { logoutAction } from "@/lib/actions";
+
+export const dynamic = "force-dynamic";
+
+export default async function AdminLayout({ children }: { children: React.ReactNode }) {
+  const user = await currentUser();
+  if (!user) redirect("/login/?next=/admin/");
+  if (user.role !== "admin") redirect("/");
+  return (
+    <div className="admin">
+      <div className="admin-bar">
+        <strong>Aaron 世界 管理</strong>
+        <nav>
+          <a href="/admin/">總覽</a> · <a href="/admin/edit/">新文章</a> · <a href="/admin/comments/">留言</a> · <a href="/">看網站</a>
+        </nav>
+        <form action={logoutAction}><button className="button" type="submit">登出</button></form>
+      </div>
+      {children}
+    </div>
+  );
+}

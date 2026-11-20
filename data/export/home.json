@@ -1,0 +1,186 @@
+{
+  "slides": [
+    {
+      "path": "/幾十年黎，有咩淘汰極都仲有？/",
+      "title": "幾十年黎，有咩淘汰極都仲有？",
+      "image": "https://aaronwai.com/wp-content/uploads/2026/07/image_inference_output_talkie_prod_img_2026-07-27_6050e7bf-160d-408f-9134-02cc71667391_aigc-1024x768.jpeg",
+      "categories": [
+        {
+          "path": "/category/technology/",
+          "name": "科技"
+        }
+      ],
+      "author": "Johnny",
+      "authorPath": "/author/johnny/",
+      "datetime": "2026-07-27",
+      "read": null
+    },
+    {
+      "path": "/ram-點解升到咁？直擊下咩黎！/",
+      "title": "RAM 點解升到咁？直擊下咩黎！",
+      "image": "https://aaronwai.com/wp-content/uploads/2026/06/6397ec93e2fa3.png",
+      "categories": [
+        {
+          "path": "/category/mac/",
+          "name": "Mac在香港"
+        },
+        {
+          "path": "/category/lifestyle/",
+          "name": "生活方式"
+        },
+        {
+          "path": "/category/technology/",
+          "name": "科技"
+        }
+      ],
+      "author": "Johnny",
+      "authorPath": "/author/johnny/",
+      "datetime": "2026-06-19",
+      "read": null
+    },
+    {
+      "path": "/而家做網站，應該揀「罐頭」定自己砌？/",
+      "title": "而家做網站，應該揀「罐頭」定自己砌？",
+      "image": "https://aaronwai.com/wp-content/uploads/2026/04/image_inference_output_talkie_prod_img_2026-04-13_6d19b677-4394-49b2-a233-b5ce59794892_aigc.jpeg",
+      "categories": [
+        {
+          "path": "/category/lifestyle/",
+          "name": "生活方式"
+        },
+        {
+          "path": "/category/technology/",
+          "name": "科技"
+        }
+      ],
+      "author": "admin",
+      "authorPath": "/author/admin/",
+      "datetime": "2026-04-13",
+      "read": null
+    },
+    {
+      "path": "/ai話乜乜乜/",
+      "title": "AI話乜乜乜",
+      "image": "https://aaronwai.com/wp-content/uploads/2026/04/image_inference_output_talkie_prod_img_2026-04-07_78bcdef7-90ad-4769-83be-18249e9d5c8d_aigc-1024x768.jpeg",
+      "categories": [
+        {
+          "path": "/category/trading/",
+          "name": "實戰"
+        },
+        {
+          "path": "/category/lifestyle/",
+          "name": "生活方式"
+        },
+        {
+          "path": "/category/technology/",
+          "name": "科技"
+        }
+      ],
+      "author": "admin",
+      "authorPath": "/author/admin/",
+      "datetime": "2026-04-07",
+      "read": null
+    },
+    {
+      "path": "/意識/",
+      "title": "意識",
+      "image": "https://aaronwai.com/wp-content/uploads/2026/04/image_inference_output_talkie_prod_img_2026-04-03_e33d304c-6de6-4b9f-8078-cde3f9d056b3_aigc-1024x768.jpeg",
+      "categories": [
+        {
+          "path": "/category/lifestyle/",
+          "name": "生活方式"
+        },
+        {
+          "path": "/category/technology/",
+          "name": "科技"
+        }
+      ],
+      "author": "admin",
+      "authorPath": "/author/admin/",
+      "datetime": "2026-04-02",
+      "read": null
+    },
+    {
+      "path": "/openclaw-一定要用-m4-mac-mini？深度解析：從各類硬件到小白入/",
+      "title": "OpenClaw 一定要用 M4 Mac mini？深度解析：從各類硬件到小白入門指南",
+      "image": "https://aaronwai.com/wp-content/uploads/2026/02/Open-Claw-一定要-M4？-1-1024x768.jpg",
+      "categories": [
+        {
+          "path": "/category/mac/",
+          "name": "Mac在香港"
+        },
+        {
+          "path": "/category/technology/",
+          "name": "科技"
+        }
+      ],
+      "author": "admin",
+      "authorPath": "/author/admin/",
+      "datetime": "2026-02-26",
+      "read": null
+    }
+  ],
+  "homePosts": [
+    {
+      "path": "/環保餐具的好處/",
+      "title": "環保餐具的好處",
+      "image": null,
+      "excerpt": "「超酷環保餐具，告別一次性塑料！」…"
+    },
+    {
+      "path": "/寧靜之旅/",
+      "title": "寧靜之旅",
+      "image": null,
+      "excerpt": "在當今快節奏的世界中，許多人發現自…"
+    },
+    {
+      "path": "/溫泉/",
+      "title": "溫泉",
+      "image": null,
+      "excerpt": "在繁忙而快節奏的生活中，人們常常感…"
+    },
+    {
+      "path": "/血氧/",
+      "title": "血氧",
+      "image": null,
+      "excerpt": "血氧"
+    },
+    {
+      "path": "/copy-and-paste-不再/",
+      "title": "Copy and Paste 不再",
+      "image": null,
+      "excerpt": "時常有一大堆的文字需要貯存在一個固…"
+    },
+    {
+      "path": "/mac-sticky-notes-便條紙/",
+      "title": "Mac Sticky Notes – 便條紙",
+      "image": null,
+      "excerpt": "濫用”秘書” 每個大老闆都有個秘書…"
+    }
+  ],
+  "popular": [
+    {
+      "path": "/工業大革命/",
+      "title": "工業大革命"
+    },
+    {
+      "path": "/溫泉/",
+      "title": "溫泉"
+    },
+    {
+      "path": "/血氧/",
+      "title": "血氧"
+    },
+    {
+      "path": "/幾十年黎，有咩淘汰極都仲有？/",
+      "title": "幾十年黎，有咩淘汰極都仲有？"
+    },
+    {
+      "path": "/ram-點解升到咁？直擊下咩黎！/",
+      "title": "RAM 點解升到咁？直擊下咩黎！"
+    },
+    {
+      "path": "/《用了3日ai會議紀要，我發現打工人崩潰的不是開/",
+      "title": "《AI錄音助手普及後，職場會議正在從“口頭協作”變成“可追溯協作”》"
+    }
+  ]
+}
