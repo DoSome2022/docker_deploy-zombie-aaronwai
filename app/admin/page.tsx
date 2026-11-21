@@ -1,45 +1,31 @@
-import { savePlanAction } from "@/lib/actions";
-import { blockedItems, listAdminContent, listPlans, migrationSummary } from "@/lib/db.mjs";
+import { adminStats, migrationSummary } from "@/lib/db.mjs";
 
 export const dynamic = "force-dynamic";
 
 export default function AdminHome() {
-  const rows = listAdminContent();
+  const stats = adminStats();
   const summary = migrationSummary();
-  const gaps = blockedItems();
-  const plans = listPlans();
+  const cards = [
+    ["文章", stats.posts, "/admin/posts/"],
+    ["頁面", stats.pages, "/admin/pages/"],
+    ["留言", stats.comments, "/admin/comments/"],
+    ["待審留言", stats.pendingComments, "/admin/comments/?status=pending"],
+    ["媒體", stats.media, "/admin/media/"],
+    ["分類", stats.categories, "/admin/taxonomies/?kind=category"],
+    ["標籤", stats.tags, "/admin/taxonomies/?kind=tag"],
+    ["使用者", stats.users, "/admin/users/"],
+  ];
   return (
     <>
-      <h1>內容</h1>
-      <p>{summary.map((item: { status: string; n: number }) => `${item.status} ${item.n}`).join(" · ")}</p>
-      <table>
-        <thead><tr><th>狀態</th><th>類型</th><th>標題</th><th>路徑</th></tr></thead>
-        <tbody>
-          {rows.map((row: { id: string; status: string; type: string; title: string; public_path: string }) => (
-            <tr key={row.id}>
-              <td>{row.status}</td>
-              <td>{row.type}</td>
-              <td><a href={`/admin/edit/?id=${row.id}`}>{row.title}</a></td>
-              <td><a href={row.public_path}>{row.public_path}</a></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <h2>未完成項目</h2>
-      <ul>
-        {gaps.map((item: { source_type: string; source_id: string; status: string; error: string | null }) => (
-          <li key={`${item.source_type}:${item.source_id}`}><b>{item.status}</b> {item.source_type}:{item.source_id} — {item.error}</li>
+      <h1>總覽</h1>
+      <div className="stats">
+        {cards.map(([label, n, href]) => (
+          <a className="stat" key={label} href={href}><b>{n}</b>{label}</a>
         ))}
-      </ul>
-      <h2>會籍級別</h2>
-      <p>公開匯出沒有價錢。在這裡新增的級別只供本機記錄，結帳不會扣款。</p>
-      <ul>{plans.map((plan: { id: string; name: string }) => <li key={plan.id}>{plan.name}</li>)}</ul>
-      <form action={savePlanAction}>
-        <div className="field"><input name="name" required placeholder="級別名稱" aria-label="級別名稱" /></div>
-        <div className="field"><input name="price" placeholder="價錢，可留空" aria-label="價錢" /></div>
-        <div className="field"><input name="note" placeholder="備註" aria-label="備註" /></div>
-        <button className="button" type="submit">新增級別</button>
-      </form>
+      </div>
+      <p>草稿 {stats.drafts}。遷移狀態：{summary.map((item: { status: string; n: number }) => `${item.status} ${item.n}`).join(" · ")}</p>
+      <p className="notice">公開 REST 匯出係 120 文章、24 頁、5 留言、3 使用者。後台列表曾經顯示 121／25／37／5，未取得授權全量匯出，所以沒有補數。閱讀數只保留首頁卡片上見到的數字，其餘保持空白。</p>
+      <p><a href="/admin/inventory/">遷移同 plugin 盤點</a> · <a href="/admin/settings/">設定</a> · <a href="/admin/export/">匯出 JSON</a></p>
     </>
   );
 }

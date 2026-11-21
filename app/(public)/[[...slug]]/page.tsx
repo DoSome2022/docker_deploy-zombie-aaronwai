@@ -5,6 +5,7 @@ import {
   commentAction,
   contactAction,
   loginAction,
+  registerAction,
   profileAction,
   resetPasswordAction,
   resetRequestAction,
@@ -27,6 +28,7 @@ import {
   listPosts,
   membershipsFor,
   paymentEventsFor,
+  siteSettings,
   sliderPosts,
 } from "@/lib/db.mjs";
 import { formatDate, monthLabel, sanitizeHtml, stripTags } from "@/lib/html.mjs";
@@ -109,7 +111,7 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
     title: content.metaTitle || `${content.title} - Aaron 世界`,
     description: metaText(content.metaDescription || content.excerpt),
     alternates: { canonical: content.path },
-    robots: locked || one(sp.preview) === "1" ? { index: false, follow: false } : { index: true, follow: true },
+    robots: locked || !isPublic(content) || one(sp.preview) === "1" ? { index: false, follow: false } : { index: true, follow: true },
     openGraph: { title: content.title, images: content.image ? [content.image] : undefined },
   };
 }
@@ -195,7 +197,7 @@ export default async function SitePage({ params, searchParams }: { params: Promi
     if (!search.trim()) {
       return <Frame><h1>搜尋</h1><p className="notice">請輸入關鍵字。</p></Frame>;
     }
-    const result = listPosts({ search, page, pageSize: 10 });
+    const result = listPosts({ search, page, pageSize: siteSettings().postsPerPage });
     if (outOfRange(page, result.total, result.pageSize)) notFound();
     return (
       <Frame>
@@ -229,7 +231,7 @@ export default async function SitePage({ params, searchParams }: { params: Promi
       if (page === 1) redirect(`/category/${cat.slug}/`);
       notFound();
     }
-    const result = listPosts({ category: cat.slug, page, pageSize: 10 });
+    const result = listPosts({ category: cat.slug, page, pageSize: siteSettings().postsPerPage });
     if (outOfRange(page, result.total, result.pageSize)) notFound();
     return (
       <Frame>
@@ -246,7 +248,7 @@ export default async function SitePage({ params, searchParams }: { params: Promi
     const page = parts.length === 4 ? asPage(parts[3]) : 1;
     if (!page) notFound();
     if (parts.length === 4 && page === 1) redirect(`/tag/${encodeURI(tagSlug)}/`);
-    const result = listPosts({ tag: tagSlug, page, pageSize: 10 });
+    const result = listPosts({ tag: tagSlug, page, pageSize: siteSettings().postsPerPage });
     if (result.total === 0 && page === 1) {
       const known = result.total === 0;
       if (known && page === 1) {
@@ -271,7 +273,7 @@ export default async function SitePage({ params, searchParams }: { params: Promi
     const page = parts.length === 4 ? asPage(parts[3]) : 1;
     if (!page) notFound();
     if (parts.length === 4 && page === 1) redirect(`/author/${author.slug}/`);
-    const result = listPosts({ author: author.slug, page, pageSize: 10 });
+    const result = listPosts({ author: author.slug, page, pageSize: siteSettings().postsPerPage });
     if (outOfRange(page, result.total, result.pageSize)) notFound();
     return (
       <Frame>
@@ -289,7 +291,7 @@ export default async function SitePage({ params, searchParams }: { params: Promi
     const page = parts.length === 4 ? asPage(parts[3]) : 1;
     if (!page) notFound();
     if (parts.length === 4 && page === 1) redirect(`/${parts[0]}/${parts[1]}/`);
-    const result = listPosts({ month: ym, page, pageSize: 10 });
+    const result = listPosts({ month: ym, page, pageSize: siteSettings().postsPerPage });
     if (outOfRange(page, result.total, result.pageSize)) notFound();
     return (
       <Frame>
@@ -306,15 +308,25 @@ export default async function SitePage({ params, searchParams }: { params: Promi
   if (mapping?.action === "gone") notFound();
   const content = getByPath(path);
   if (!content) notFound();
-  const preview = one(sp.preview) === "1" && user?.role === "admin";
-  if (!isPublic(content) && !preview) notFound();
+  const staff = user?.role === "admin";
+  if (!isPublic(content) && !staff) {
+    if (!user) notFound();
+    return (
+      <Frame sidebar={false}>
+        <h1>{content.title}</h1>
+        <p className="notice">狀態係 {content.status}，未公開。只有管理員可以預覽。</p>
+      </Frame>
+    );
+  }
+  const draftBanner = !isPublic(content) ? <div className="wrap"><p className="notice">管理員預覽。公眾同「看網站」都唔會見到。狀態要改做 publish。</p></div> : null;
   if (content.type === "page" && HOME_LAYOUT[content.slug]) return <Variant kind={HOME_LAYOUT[content.slug]} />;
   if (content.path === "/login/") return <Login sp={sp} />;
   if (content.path === "/contact/") return <Contact body={content.body} sp={sp} />;
   if (content.path.startsWith("/會員會籍戶口/")) return <Membership content={content} user={user} sp={sp} />;
-  if (content.type === "post") return <Single content={content} sp={sp} user={user} />;
+  if (content.type === "post") return <>{draftBanner}<Single content={content} sp={sp} user={user} /></>;
   return (
     <Frame sidebar={false}>
+      {draftBanner}
       <h1>{content.title}</h1>
       <Prose html={content.body || ""} />
     </Frame>
@@ -327,7 +339,29 @@ function Login({ sp }: { sp: Query }) {
   const dev = one(sp.dev);
   const key = one(sp.key);
   const next = one(sp.next) || "/";
-  if (one(sp.action) === "reset_pass" || key) {
+  const openRegister = siteSettings().anyoneCanRegister;
+  if (one(sp.action) === "register") {
+    if (!openRegister) {
+      return <Frame sidebar={false}><h1>註冊</h1><p>未開放註冊。</p></Frame>;
+    }
+    return (
+      <Frame sidebar={false}>
+        <h1>註冊</h1>
+        {error === "rate" ? <p className="error">太頻密，請稍後再試。</p> : null}
+        {error === "password" ? <p className="error">密碼至少 8 個字，而且兩次要相同。</p> : null}
+        {error && error !== "rate" && error !== "password" ? <p className="error">{error}</p> : null}
+        <form action={registerAction}>
+          <div className="field"><label htmlFor="name">顯示名稱</label><input id="name" name="name" required autoComplete="nickname" /></div>
+          <div className="field"><label htmlFor="email">電郵</label><input id="email" name="email" type="email" required autoComplete="email" /></div>
+          <div className="field"><label htmlFor="password">密碼</label><input id="password" name="password" type="password" required minLength={8} autoComplete="new-password" /></div>
+          <div className="field"><label htmlFor="again">再輸入一次</label><input id="again" name="again" type="password" required minLength={8} autoComplete="new-password" /></div>
+          <SubmitButton>建立帳戶</SubmitButton>
+        </form>
+        <p><a href="/login/">返回登入</a></p>
+      </Frame>
+    );
+  }
+    if (one(sp.action) === "reset_pass" || key) {
     return (
       <Frame sidebar={false}>
         <h1>Lost Password?</h1>
@@ -358,6 +392,7 @@ function Login({ sp }: { sp: Query }) {
     <Frame sidebar={false}>
       <h1>Log In</h1>
       {one(sp.reset) === "1" ? <p className="ok">密碼已更新，請登入。</p> : null}
+      {one(sp.registered) === "1" ? <p className="ok">帳戶已建立，請登入。角色係訂閱者，入唔到管理區。</p> : null}
       {error === "credentials" ? <p className="error">帳號或密碼不正確。</p> : null}
       {error === "rate" ? <p className="error">太頻密，請稍後再試。</p> : null}
       <form action={loginAction}>
@@ -367,6 +402,7 @@ function Login({ sp }: { sp: Query }) {
         <SubmitButton>Log In</SubmitButton>
       </form>
       <p><a href="/login/?action=reset_pass">Lost Password?</a></p>
+      {openRegister ? <p><a href="/login/?action=register">註冊</a></p> : null}
       <p><a href="/會員會籍戶口/會員會籍程度/">Join Now</a></p>
     </Frame>
   );
@@ -409,7 +445,7 @@ function Membership({ content, user, sp }: { content: { path: string; title: str
       {error ? <p className="error">{error}</p> : null}
       {code === "pmpro_levels" || content.slug === "會員會籍程度" ? (
         <>
-          <p className="notice">會員會籍程度尚未從公開匯出還原。公開資料沒有級別名稱或價錢。這裡不會顯示估出來的方案，也不會扣款。</p>
+          <p className="notice">分類畫面見過 Free、Newsletter、Class 2021 Jan。價錢沒有匯出。未標價的級別不會扣款，結帳只會變成待處理。</p>
           {plans.length ? <ul>{plans.map((plan: { id: string; name: string; rules: { price?: number | null; note?: string } }) => <li key={plan.id}>{plan.name}{plan.rules.price == null ? "（未標價）" : ` ${plan.rules.price}`}</li>)}</ul> : <p>目前沒有已匯入的會籍級別。</p>}
         </>
       ) : null}

@@ -14,8 +14,16 @@ import {
   requestReset,
   resetPassword,
   revokeToken,
+  batchCommentStatus,
+  batchContentStatus,
+  deleteMedia,
+  registerUser,
   saveContent,
+  saveMediaMeta,
   savePlan,
+  saveSiteSettings,
+  saveTaxonomy,
+  saveUpload,
   setCommentStatus,
   updateProfile,
 } from "./db.mjs";
@@ -198,6 +206,7 @@ export async function saveContentAction(formData: FormData) {
         metaTitle: String(formData.get("metaTitle") || ""),
         metaDescription: String(formData.get("metaDescription") || ""),
         image: String(formData.get("image") || ""),
+        updatedAt: String(formData.get("updatedAt") || ""),
       },
       user.id,
     );
@@ -225,5 +234,123 @@ export async function savePlanAction(formData: FormData) {
     price: String(formData.get("price") || ""),
     note: String(formData.get("note") || ""),
   });
-  redirect("/admin/?plan=1");
+  redirect("/admin/settings/?plan=1");
+}
+
+function fail(path: string, error: unknown) {
+  const message = error instanceof Error ? error.message : "error";
+  redirect(`${path}${path.includes("?") ? "&" : "?"}error=${encodeURIComponent(message)}`);
+}
+
+export async function registerAction(formData: FormData) {
+  if (await limited(`register:${await ip()}`, 5, 10 * 60 * 1000)) redirect("/login/?action=register&error=rate");
+  const password = String(formData.get("password") || "");
+  if (password.length < 8 || password !== String(formData.get("again") || "")) {
+    redirect("/login/?action=register&error=password");
+  }
+  try {
+    registerUser({
+      name: String(formData.get("name") || ""),
+      email: String(formData.get("email") || ""),
+      password,
+    });
+  } catch (error) {
+    fail("/login/?action=register", error);
+  }
+  redirect("/login/?registered=1");
+}
+
+export async function batchContentAction(formData: FormData) {
+  const user = await requireAdmin();
+  const back = safeNext(String(formData.get("back") || "/admin/posts/"));
+  let results: { ok: boolean; id: string; title?: string; error?: string }[] = [];
+  try {
+    results = batchContentStatus(formData.getAll("ids").map(String), String(formData.get("status") || ""), user.id);
+  } catch (error) {
+    fail(back, error);
+  }
+  const brief = results.map((item) => ({ ok: item.ok, label: item.title || item.id, error: item.error || "" }));
+  redirect(`${back}?batch=${encodeURIComponent(JSON.stringify(brief))}`);
+}
+
+export async function batchCommentAction(formData: FormData) {
+  const user = await requireAdmin();
+  let results: { ok: boolean; id: string; error?: string }[] = [];
+  try {
+    results = batchCommentStatus(formData.getAll("ids").map(String), String(formData.get("status") || ""), user.id);
+  } catch (error) {
+    fail("/admin/comments/", error);
+  }
+  const brief = results.map((item) => ({ ok: item.ok, label: item.id, error: item.error || "" }));
+  redirect(`/admin/comments/?batch=${encodeURIComponent(JSON.stringify(brief))}`);
+}
+
+export async function saveTaxonomyAction(formData: FormData) {
+  const user = await requireAdmin();
+  const kind = String(formData.get("kind") || "category");
+  try {
+    saveTaxonomy(
+      {
+        id: String(formData.get("id") || ""),
+        kind,
+        name: String(formData.get("name") || ""),
+        slug: String(formData.get("slug") || ""),
+        description: String(formData.get("description") || ""),
+        color: String(formData.get("color") || ""),
+        parentId: String(formData.get("parentId") || ""),
+        carouselMediaId: String(formData.get("carouselMediaId") || ""),
+      },
+      user.id,
+    );
+  } catch (error) {
+    fail(`/admin/taxonomies/?kind=${kind}`, error);
+  }
+  redirect(`/admin/taxonomies/?kind=${kind}&saved=1`);
+}
+
+export async function saveMediaAction(formData: FormData) {
+  const user = await requireAdmin();
+  try {
+    saveMediaMeta(String(formData.get("id") || ""), { alt: String(formData.get("alt") || ""), caption: String(formData.get("caption") || "") }, user.id);
+  } catch (error) {
+    fail("/admin/media/", error);
+  }
+  redirect("/admin/media/?saved=1");
+}
+
+export async function deleteMediaAction(formData: FormData) {
+  const user = await requireAdmin();
+  try {
+    deleteMedia(String(formData.get("id") || ""), user.id);
+  } catch (error) {
+    fail("/admin/media/", error);
+  }
+  redirect("/admin/media/?saved=1");
+}
+
+export async function uploadMediaAction(formData: FormData) {
+  const user = await requireAdmin();
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) redirect("/admin/media/?error=file");
+  try {
+    saveUpload(user.id, Buffer.from(await file.arrayBuffer()));
+  } catch (error) {
+    fail("/admin/media/", error);
+  }
+  redirect("/admin/media/?saved=1");
+}
+
+export async function saveSiteAction(formData: FormData) {
+  const user = await requireAdmin();
+  saveSiteSettings(user.id, {
+    title: String(formData.get("title") || ""),
+    tagline: String(formData.get("tagline") || ""),
+    anyoneCanRegister: formData.get("anyoneCanRegister") === "1" ? "1" : "",
+    postsPerPage: String(formData.get("postsPerPage") || ""),
+    postsPerFeed: String(formData.get("postsPerFeed") || ""),
+    blogPublic: formData.get("blogPublic") === "1" ? "1" : "",
+  });
+  revalidatePath("/");
+  revalidatePath("/feed");
+  redirect("/admin/settings/?saved=1");
 }

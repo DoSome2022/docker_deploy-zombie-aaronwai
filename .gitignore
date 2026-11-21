@@ -2,6 +2,7 @@ node_modules
 .next
 data/*.sqlite
 data/*.sqlite-*
+data/uploads
 .env
 .env.local
 tsconfig.tsbuildinfo

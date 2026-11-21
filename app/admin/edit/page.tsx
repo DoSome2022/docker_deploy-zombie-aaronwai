@@ -1,4 +1,5 @@
 import { saveContentAction } from "@/lib/actions";
+import { DirtyForm } from "@/components/dirty-form";
 import { getById, listCategories } from "@/lib/db.mjs";
 
 export const dynamic = "force-dynamic";
@@ -15,10 +16,12 @@ export default async function EditPage({ searchParams }: { searchParams: Promise
   return (
     <>
       <h1>{content ? "編輯" : "新內容"}</h1>
-      {saved ? <p className="ok">已儲存。</p> : null}
+      {saved && content?.status !== "publish" ? <p className="notice">已儲存，狀態係 {content?.status}。看網站只列出 publish。管理員預覽：<a href={`${content?.path}?preview=1`}>{content?.path}?preview=1</a></p> : null}
+      {saved && content?.status === "publish" ? <p className="ok">已公開：<a href={content.path}>{content.path}</a>。首頁格仔排除科技、Uncategorized、實戰同會員文；slider 先至係最新 6 篇。</p> : null}
       {error ? <p className="error">{error}</p> : null}
-      <form action={saveContentAction}>
+      <DirtyForm action={saveContentAction}>
         <input type="hidden" name="id" value={content?.id || ""} />
+        <input type="hidden" name="updatedAt" value={content?.updatedAt || ""} />
         <div className="field"><label>標題</label><input name="title" required defaultValue={content?.title || ""} /></div>
         <div className="field"><label>Slug</label><input name="slug" required defaultValue={content?.slug || ""} /></div>
         <div className="field"><label>公開路徑</label><input name="publicPath" required defaultValue={content?.path || "/"} /></div>
@@ -58,7 +61,7 @@ export default async function EditPage({ searchParams }: { searchParams: Promise
           ))}
         </div>
         <p><button className="button" type="submit">儲存</button></p>
-      </form>
+      </DirtyForm>
       {content?.status === "publish" ? <p><a href={content.path}>查看</a></p> : content ? <p><a href={`${content.path}?preview=1`}>預覽</a></p> : null}
     </>
   );
