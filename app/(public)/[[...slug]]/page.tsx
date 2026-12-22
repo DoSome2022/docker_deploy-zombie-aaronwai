@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import { notFound, permanentRedirect, redirect } from "next/navigation";
 import {
   checkoutAction,
   commentAction,
@@ -15,21 +15,30 @@ import { Pager, PostCards, Prose, Sidebar } from "@/components/chrome";
 import { Slider } from "@/components/slider";
 import { SubmitButton } from "@/components/submit";
 import {
+  adjacentPosts,
   getAuthor,
   commentsFor,
   getByPath,
   getMapping,
   homePosts,
+  incrementViews,
   latestPosts,
   listCategories,
-  listMonths,
   listPlans,
   listPosts,
+  listTags,
   membershipsFor,
+  minimalPosts,
   paymentEventsFor,
+  twoColumnPosts,
+  relatedPosts,
+  siteSettings,
   sliderPosts,
+  stickyTimelinePosts,
 } from "@/lib/db.mjs";
-import { formatDate, monthLabel, sanitizeHtml, stripTags } from "@/lib/html.mjs";
+import { encodeCanonicalPath, formatDate, sanitizeHtml, siteBase, stripTags } from "@/lib/html.mjs";
+import { stripeConfigured } from "@/lib/stripe";
+import { buildPageJsonLd } from "@/lib/schema.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -82,35 +91,81 @@ function isPublic(content: { status: string; publishedLocal?: string | null }) {
   return false;
 }
 
+function JsonLd({ data }: { data: unknown }) {
+  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }} />;
+}
+
+function canonicalUrl(pathname: string) {
+  return `${siteBase()}${encodeCanonicalPath(pathname)}`;
+}
+
+function breadcrumbsFor(items: { name: string; path: string }[]) {
+  return items.map((item) => ({ name: item.name, url: canonicalUrl(item.path) }));
+}
+
 export async function generateMetadata({ params, searchParams }: { params: Promise<Params>; searchParams: Promise<Query> }): Promise<Metadata> {
   const { slug } = await params;
   const sp = await searchParams;
-  if (one(sp.s) != null) return { title: "Search - Aaron 世界", robots: { index: false, follow: false } };
+  const settings = siteSettings();
+  const siteTitle = settings.siteTitle || "Aaron 世界";
+  if (one(sp.s) != null) {
+    const query = String(one(sp.s) || "").trim();
+    return {
+      title: query ? `${query} - ${siteTitle}` : `Search - ${siteTitle}`,
+      description: settings.siteDescription || undefined,
+      robots: { index: false, follow: false },
+    };
+  }
   if (!slug?.length) {
     const home = getByPath("/");
-    return { title: home?.metaTitle || "Home Posts Slider - Aaron 世界", alternates: { canonical: "/" } };
+    return {
+      title: settings.homeMetaTitle || home?.metaTitle || `Home Posts Slider - ${siteTitle}`,
+      description: settings.homeMetaDescription || undefined,
+      alternates: { canonical: canonicalUrl("/") },
+      openGraph: { title: settings.homeMetaTitle || home?.metaTitle || `Home Posts Slider - ${siteTitle}`, url: canonicalUrl("/") },
+    };
   }
   if (slug[0] === "category" && slug[1]) {
     const cat = listCategories().find((item: { slug: string; name: string; description?: string }) => item.slug === decodeURIComponent(slug[1]));
-    if (!cat) return { title: "找不到這頁 - Aaron 世界" };
-    return { title: `${cat.name} - Aaron 世界`, description: stripTags(cat.description || "").slice(0, 160), alternates: { canonical: `/category/${cat.slug}/` } };
+    if (!cat) return { title: `找不到這頁 - ${siteTitle}` };
+    return {
+      title: `${cat.name} - ${siteTitle}`,
+      description: stripTags(cat.description || "").slice(0, 160),
+      alternates: { canonical: canonicalUrl(`/category/${cat.slug}/`) },
+    };
   }
   if (slug[0] === "author" && slug[1]) {
     const author = getAuthor(decodeURIComponent(slug[1]));
-    return { title: author ? `${author.display_name} - Aaron 世界` : "找不到這頁 - Aaron 世界" };
+    return { title: author ? `${author.display_name} - ${siteTitle}` : `找不到這頁 - ${siteTitle}` };
   }
-  if (slug.length === 2 && /^\d{4}$/.test(slug[0])) {
-    return { title: `${monthLabel(`${slug[0]}-${slug[1]}`)} - Aaron 世界` };
+  if (slug[0] === "tag" && slug[1]) {
+    const tagSlug = decodeURIComponent(slug[1]);
+    const tag = (listTags() as { slug: string; name: string; description?: string }[]).find((item) => item.slug === tagSlug);
+    if (!tag) return { title: `找不到這頁 - ${siteTitle}` };
+    return {
+      title: `${tag.name} - ${siteTitle}`,
+      description: stripTags(tag.description || "").slice(0, 160) || undefined,
+      alternates: { canonical: canonicalUrl(`/tag/${encodeURIComponent(tag.slug)}/`) },
+    };
+  }
+  if (slug.length === 2 || (slug.length === 4 && slug[2] === "page")) {
+    if (/^\d{4}$/.test(slug[0]) && /^(0[1-9]|1[0-2])$/.test(slug[1])) {
+      return { title: siteTitle };
+    }
+  }
+  if (slug[0] === "features") {
+    return { title: `特色 - ${siteTitle}`, alternates: { canonical: canonicalUrl("/features/") } };
   }
   const content = getByPath(toPath(slug));
-  if (!content) return { title: "找不到這頁 - Aaron 世界" };
+  if (!content) return { title: `找不到這頁 - ${siteTitle}` };
   const locked = content.path.startsWith("/會員會籍戶口/") || content.path === "/login/" || content.membersOnly;
+  const pageTitle = content.metaTitle || `${content.title} - ${siteTitle}`;
   return {
-    title: content.metaTitle || `${content.title} - Aaron 世界`,
+    title: pageTitle,
     description: metaText(content.metaDescription || content.excerpt),
-    alternates: { canonical: content.path },
+    alternates: { canonical: canonicalUrl(content.path) },
     robots: locked || one(sp.preview) === "1" ? { index: false, follow: false } : { index: true, follow: true },
-    openGraph: { title: content.title, images: content.image ? [content.image] : undefined },
+    openGraph: { title: pageTitle, url: canonicalUrl(content.path), images: content.image ? [content.image] : undefined },
   };
 }
 
@@ -136,8 +191,8 @@ function HomeGrid({ page }: { page: number }) {
   );
 }
 
-function Variant({ kind }: { kind: string }) {
-  if (kind === "carousel") return <Slider posts={sliderPosts()} />;
+function Variant({ kind, page = 1, base = "/" }: { kind: string; page?: number; base?: string }) {
+  const hrefFor = (n: number) => (n === 1 ? base : `${base}page/${n}/`);
   if (kind === "slider") {
     return (
       <>
@@ -147,13 +202,26 @@ function Variant({ kind }: { kind: string }) {
     );
   }
   if (kind === "minimal") {
-    const data = latestPosts({ limit: 10, excludeUncategorized: true });
+    const data = minimalPosts(page, 10);
+    if (outOfRange(page, data.total, data.pageSize)) notFound();
     return (
       <Frame sidebar={false}>
-        {data.rows.map((post: { id: string; path: string; title: string; publishedLocal?: string }) => (
-          <p key={post.id}><a href={post.path}>{post.title}</a> <small>{post.publishedLocal ? formatDate(post.publishedLocal) : ""}</small></p>
-        ))}
+        <PostCards posts={data.rows} columns={1} />
+        <Pager page={page} total={data.total} pageSize={10} href={hrefFor} />
       </Frame>
+    );
+  }
+  if (kind === "carousel") {
+    const data = minimalPosts(page, 10);
+    if (outOfRange(page, data.total, data.pageSize)) notFound();
+    return (
+      <>
+        <Slider posts={sliderPosts()} />
+        <Frame sidebar={false}>
+          <PostCards posts={data.rows} columns={1} />
+          <Pager page={page} total={data.total} pageSize={10} href={hrefFor} />
+        </Frame>
+      </>
     );
   }
   if (kind === "categories") {
@@ -161,23 +229,38 @@ function Variant({ kind }: { kind: string }) {
     const data = latestPosts({ limit: 6 });
     return (
       <Frame sidebar={false}>
-        <div className="tagcloud" style={{ marginBottom: 24 }}>
+        <Slider posts={data.rows} />
+        <div className="tagcloud" style={{ marginTop: 24 }}>
           {cats.map((cat: { slug: string; name: string; color: string; count: number }) => (
             <a key={cat.slug} href={`/category/${cat.slug}/`} style={{ background: cat.color, color: cat.color.toLowerCase() === "#fdd948" ? "#242323" : "#fff" }}>{cat.name} ({cat.count})</a>
           ))}
         </div>
-        <PostCards posts={data.rows} columns={3} />
       </Frame>
     );
   }
-  const columns = kind === "cols4" ? 4 : kind === "cols3" ? 3 : 2;
-  const limit = columns === 4 ? 8 : columns === 3 ? 9 : 6;
-  const data = latestPosts({ limit });
-  const sidebar = kind === "cols2" || kind === "sidebar" || kind === "ads";
+  if (kind === "cols2") {
+    const data = twoColumnPosts(page);
+    if (outOfRange(page, data.total, data.pageSize)) notFound();
+    return (
+      <Frame sidebar={false}>
+        <PostCards posts={data.rows} columns={2} insertAdAfter={4} />
+        <Pager page={page} total={data.total} pageSize={data.pageSize} href={hrefFor} />
+      </Frame>
+    );
+  }
+  const configs: Record<string, { columns: number; pageSize: number; sidebar: boolean; ad: boolean }> = {
+    cols3: { columns: 3, pageSize: 12, sidebar: false, ad: true },
+    cols4: { columns: 4, pageSize: 11, sidebar: false, ad: true },
+    ads: { columns: 2, pageSize: 13, sidebar: true, ad: true },
+    sidebar: { columns: 2, pageSize: 13, sidebar: true, ad: true },
+  };
+  const config = configs[kind] || configs.cols3;
+  const data = stickyTimelinePosts(page, config.pageSize);
+  if (outOfRange(page, data.total, data.pageSize)) notFound();
   return (
-    <Frame sidebar={sidebar}>
-      {kind === "ads" ? <a className="ad-box" href="https://homeplace.life">https://homeplace.life</a> : null}
-      <PostCards posts={data.rows} columns={columns} />
+    <Frame sidebar={config.sidebar}>
+      <PostCards posts={data.rows} columns={config.columns} insertAdAfter={config.ad ? 4 : undefined} />
+      <Pager page={page} total={data.total} pageSize={config.pageSize} href={hrefFor} />
     </Frame>
   );
 }
@@ -192,21 +275,31 @@ export default async function SitePage({ params, searchParams }: { params: Promi
   if (search != null && (parts.length === 0 || (parts[0] === "page" && parts.length === 2))) {
     const page = parts.length === 2 ? asPage(parts[1]) : asPage(one(sp.paged) || "1");
     if (!page) notFound();
+    const settings = siteSettings();
     if (!search.trim()) {
-      return <Frame><h1>搜尋</h1><p className="notice">請輸入關鍵字。</p></Frame>;
+      return <Frame sidebar={false}><h1>Search results for: &quot;&quot;</h1><p className="notice">請輸入關鍵字。</p></Frame>;
     }
     const result = listPosts({ search, page, pageSize: 10 });
     if (outOfRange(page, result.total, result.pageSize)) notFound();
     return (
-      <Frame>
-        <h1>搜尋：{search}</h1>
+      <Frame sidebar={false}>
+        <h1>Search results for: &quot;{search}&quot;</h1>
         {result.rows.length ? <PostCards posts={result.rows} /> : <p className="notice">沒有結果。</p>}
         <Pager page={page} total={result.total} pageSize={result.pageSize} href={(n) => (n === 1 ? `/?s=${encodeURIComponent(search)}` : `/page/${n}/?s=${encodeURIComponent(search)}`)} />
+        <JsonLd data={buildPageJsonLd({ siteTitle: settings.siteTitle, siteDescription: settings.siteDescription, path: "/", title: `${search} - ${settings.siteTitle}`, description: settings.siteDescription, search: true, breadcrumbs: [{ name: "Home", url: canonicalUrl("/") }, { name: `Search results for: "${search}"`, url: canonicalUrl("/") }] })} />
       </Frame>
     );
   }
 
-  if (parts.length === 0) return <Variant kind="slider" />;
+  if (parts.length === 0) {
+    const settings = siteSettings();
+    return (
+      <>
+        <Variant kind="slider" />
+        <JsonLd data={buildPageJsonLd({ siteTitle: settings.siteTitle, siteDescription: settings.siteDescription, path: "/", title: settings.homeMetaTitle || `Home Posts Slider - ${settings.siteTitle}`, description: settings.homeMetaDescription || settings.siteDescription, breadcrumbs: [{ name: "Home", url: canonicalUrl("/") }] })} />
+      </>
+    );
+  }
 
   if (parts[0] === "page" && parts.length === 2) {
     const page = asPage(parts[1]);
@@ -220,6 +313,39 @@ export default async function SitePage({ params, searchParams }: { params: Promi
     );
   }
 
+  if (parts[0] === "features" && (parts.length === 1 || (parts.length === 3 && parts[1] === "page"))) {
+    const page = parts.length === 3 ? asPage(parts[2]) : 1;
+    if (!page) notFound();
+    if (parts.length === 3 && page === 1) redirect("/features/");
+    const data = stickyTimelinePosts(page, 13);
+    if (outOfRange(page, data.total, data.pageSize)) notFound();
+    const settings = siteSettings();
+    return (
+      <Frame sidebar={false}>
+        <PostCards posts={data.rows} columns={1} />
+        <Pager page={page} total={data.total} pageSize={13} href={(n) => (n === 1 ? "/features/" : `/features/page/${n}/`)} />
+        <JsonLd data={buildPageJsonLd({ siteTitle: settings.siteTitle, siteDescription: settings.siteDescription, path: "/features/", title: `特色 - ${settings.siteTitle}`, description: settings.siteDescription, breadcrumbs: [{ name: "Home", url: canonicalUrl("/") }] })} />
+      </Frame>
+    );
+  }
+
+  if (parts.length === 1 || (parts.length === 3 && parts[1] === "page")) {
+    const basePath = `/${decodeURIComponent(parts[0])}/`;
+    const variantContent = getByPath(basePath);
+    if (variantContent?.type === "page" && HOME_LAYOUT[variantContent.slug]) {
+      const page = parts.length === 3 ? asPage(parts[2]) : 1;
+      if (!page) notFound();
+      if (parts.length === 3 && page === 1) redirect(basePath);
+      const settings = siteSettings();
+      return (
+        <>
+          <Variant kind={HOME_LAYOUT[variantContent.slug]} page={page} base={basePath} />
+          <JsonLd data={buildPageJsonLd({ siteTitle: settings.siteTitle, siteDescription: settings.siteDescription, path: basePath, title: `${variantContent.title} - ${settings.siteTitle}`, description: settings.siteDescription, breadcrumbs: [{ name: "Home", url: canonicalUrl("/") }] })} />
+        </>
+      );
+    }
+  }
+
   if (parts[0] === "category" && parts[1] && (parts.length === 2 || (parts.length === 4 && parts[2] === "page"))) {
     const catSlug = decodeURIComponent(parts[1]);
     const cat = listCategories().find((item: { slug: string }) => item.slug === catSlug);
@@ -231,35 +357,34 @@ export default async function SitePage({ params, searchParams }: { params: Promi
     }
     const result = listPosts({ category: cat.slug, page, pageSize: 10 });
     if (outOfRange(page, result.total, result.pageSize)) notFound();
+    const settings = siteSettings();
     return (
-      <Frame>
+      <Frame sidebar={false}>
         <h1>{cat.name}</h1>
         {cat.description ? <Prose html={cat.description} /> : null}
         {result.rows.length ? <PostCards posts={result.rows} /> : <p className="notice">這個分類未有文章。</p>}
         <Pager page={page} total={result.total} pageSize={10} href={(n) => (n === 1 ? `/category/${cat.slug}/` : `/category/${cat.slug}/page/${n}/`)} />
+        <JsonLd data={buildPageJsonLd({ siteTitle: settings.siteTitle, siteDescription: settings.siteDescription, path: `/category/${cat.slug}/`, title: `${cat.name} - ${settings.siteTitle}`, description: stripTags(cat.description || "").slice(0, 160), breadcrumbs: [{ name: "Home", url: canonicalUrl("/") }, { name: cat.name, url: canonicalUrl(`/category/${cat.slug}/`) }] })} />
       </Frame>
     );
   }
 
   if (parts[0] === "tag" && parts[1] && (parts.length === 2 || (parts.length === 4 && parts[2] === "page"))) {
     const tagSlug = decodeURIComponent(parts[1]);
+    const tag = (listTags() as { slug: string; name: string; description?: string }[]).find((item) => item.slug === tagSlug);
+    if (!tag) notFound();
     const page = parts.length === 4 ? asPage(parts[3]) : 1;
     if (!page) notFound();
-    if (parts.length === 4 && page === 1) redirect(`/tag/${encodeURI(tagSlug)}/`);
+    if (parts.length === 4 && page === 1) redirect(`/tag/${encodeURIComponent(tag.slug)}/`);
     const result = listPosts({ tag: tagSlug, page, pageSize: 10 });
-    if (result.total === 0 && page === 1) {
-      const known = result.total === 0;
-      if (known && page === 1) {
-        const probe = listPosts({ tag: tagSlug, page: 1, pageSize: 1 });
-        if (probe.total === 0) notFound();
-      }
-    }
     if (outOfRange(page, result.total, result.pageSize)) notFound();
+    const settings = siteSettings();
     return (
-      <Frame>
-        <h1>{tagSlug}</h1>
-        <PostCards posts={result.rows} />
-        <Pager page={page} total={result.total} pageSize={10} href={(n) => (n === 1 ? `/tag/${encodeURI(tagSlug)}/` : `/tag/${encodeURI(tagSlug)}/page/${n}/`)} />
+      <Frame sidebar={false}>
+        <h1>{tag.name}</h1>
+        {result.rows.length ? <PostCards posts={result.rows} /> : <p className="notice">這個標籤未有文章。</p>}
+        <Pager page={page} total={result.total} pageSize={10} href={(n) => (n === 1 ? `/tag/${encodeURIComponent(tag.slug)}/` : `/tag/${encodeURIComponent(tag.slug)}/page/${n}/`)} />
+        <JsonLd data={buildPageJsonLd({ siteTitle: settings.siteTitle, siteDescription: settings.siteDescription, path: `/tag/${encodeURIComponent(tag.slug)}/`, title: `${tag.name} - ${settings.siteTitle}`, description: stripTags(tag.description || "").slice(0, 160), breadcrumbs: [{ name: "Home", url: canonicalUrl("/") }, { name: tag.name, url: canonicalUrl(`/tag/${encodeURIComponent(tag.slug)}/`) }] })} />
       </Frame>
     );
   }
@@ -275,8 +400,6 @@ export default async function SitePage({ params, searchParams }: { params: Promi
     if (outOfRange(page, result.total, result.pageSize)) notFound();
     return (
       <Frame>
-        <h1>{author.display_name}</h1>
-        {author.bio ? <p>{author.bio}</p> : null}
         {result.rows.length ? <PostCards posts={result.rows} /> : <p className="notice">這位作者未有文章。</p>}
         <Pager page={page} total={result.total} pageSize={10} href={(n) => (n === 1 ? `/author/${author.slug}/` : `/author/${author.slug}/page/${n}/`)} />
       </Frame>
@@ -284,39 +407,32 @@ export default async function SitePage({ params, searchParams }: { params: Promi
   }
 
   if ((parts.length === 2 || (parts.length === 4 && parts[2] === "page")) && /^\d{4}$/.test(parts[0]) && /^(0[1-9]|1[0-2])$/.test(parts[1])) {
-    const ym = `${parts[0]}-${parts[1]}`;
-    if (!listMonths().some((month: { ym: string }) => month.ym === ym)) notFound();
-    const page = parts.length === 4 ? asPage(parts[3]) : 1;
-    if (!page) notFound();
-    if (parts.length === 4 && page === 1) redirect(`/${parts[0]}/${parts[1]}/`);
-    const result = listPosts({ month: ym, page, pageSize: 10 });
-    if (outOfRange(page, result.total, result.pageSize)) notFound();
-    return (
-      <Frame>
-        <h1>{monthLabel(ym)}</h1>
-        <PostCards posts={result.rows} />
-        <Pager page={page} total={result.total} pageSize={10} href={(n) => (n === 1 ? `/${parts[0]}/${parts[1]}/` : `/${parts[0]}/${parts[1]}/page/${n}/`)} />
-      </Frame>
-    );
+    // The live WordPress site redirects date archives to the homepage.
+    permanentRedirect("/");
   }
 
   const path = toPath(parts);
   const mapping = getMapping(path);
   if (mapping?.action === "redirect" && mapping.target_path) redirect(mapping.target_path);
   if (mapping?.action === "gone") notFound();
-  const content = getByPath(path);
+  let content = getByPath(path);
   if (!content) notFound();
   const preview = one(sp.preview) === "1" && user?.role === "admin";
   if (!isPublic(content) && !preview) notFound();
+  if (content.type === "post" && isPublic(content) && !preview) {
+    incrementViews(content.id);
+  }
   if (content.type === "page" && HOME_LAYOUT[content.slug]) return <Variant kind={HOME_LAYOUT[content.slug]} />;
   if (content.path === "/login/") return <Login sp={sp} />;
   if (content.path === "/contact/") return <Contact body={content.body} sp={sp} />;
   if (content.path.startsWith("/會員會籍戶口/")) return <Membership content={content} user={user} sp={sp} />;
   if (content.type === "post") return <Single content={content} sp={sp} user={user} />;
+  const settings = siteSettings();
   return (
     <Frame sidebar={false}>
       <h1>{content.title}</h1>
       <Prose html={content.body || ""} />
+      <JsonLd data={buildPageJsonLd({ siteTitle: settings.siteTitle, siteDescription: settings.siteDescription, path: content.path, title: content.metaTitle || `${content.title} - ${settings.siteTitle}`, description: stripTags(content.metaDescription || content.excerpt || "").slice(0, 160), breadcrumbs: [{ name: "Home", url: canonicalUrl("/") }, { name: content.title, url: canonicalUrl(content.path) }] })} />
     </Frame>
   );
 }
@@ -324,6 +440,7 @@ export default async function SitePage({ params, searchParams }: { params: Promi
 function Login({ sp }: { sp: Query }) {
   const error = one(sp.error);
   const sent = one(sp.sent) === "1";
+  const mailed = one(sp.mailed) === "1";
   const dev = one(sp.dev);
   const key = one(sp.key);
   const next = one(sp.next) || "/";
@@ -334,7 +451,11 @@ function Login({ sp }: { sp: Query }) {
         {error === "rate" ? <p className="error">太頻密，請稍後再試。</p> : null}
         {error === "password" ? <p className="error">密碼至少 8 個字，而且兩次要相同。</p> : null}
         {error === "token" ? <p className="error">重設連結無效或已過期。</p> : null}
-        {sent ? <p className="ok">如果帳戶存在，重設資料已準備好。郵件未設定，所以沒有寄出。</p> : null}
+        {sent ? (
+          <p className="ok">
+            {mailed ? "如果帳戶存在，重設連結已寄到你的電郵。" : "如果帳戶存在，重設資料已準備好。郵件未設定，所以沒有寄出。"}
+          </p>
+        ) : null}
         {dev ? <p className="notice">本機重設連結：<a href={`/login/?action=reset_pass&key=${encodeURIComponent(dev)}`}>按此設定新密碼</a></p> : null}
         {key ? (
           <form action={resetPasswordAction} className="field">
@@ -362,9 +483,11 @@ function Login({ sp }: { sp: Query }) {
       {error === "rate" ? <p className="error">太頻密，請稍後再試。</p> : null}
       <form action={loginAction}>
         <input type="hidden" name="next" value={next} />
+        <input type="hidden" name="pmpro_login_form_used" value="1" />
         <div className="field"><label htmlFor="user_login">使用者名稱或電子郵件地址</label><input id="user_login" name="log" autoComplete="username" required /></div>
         <div className="field"><label htmlFor="user_pass">密碼</label><input id="user_pass" name="pwd" type="password" autoComplete="current-password" required /></div>
-        <SubmitButton>Log In</SubmitButton>
+        <label style={{ display: "block", marginBottom: 12 }}><input type="checkbox" name="rememberme" value="forever" style={{ width: "auto", marginRight: 6 }} /> 保持登入</label>
+        <SubmitButton>登入</SubmitButton>
       </form>
       <p><a href="/login/?action=reset_pass">Lost Password?</a></p>
       <p><a href="/會員會籍戶口/會員會籍程度/">Join Now</a></p>
@@ -378,8 +501,17 @@ function Contact({ body, sp }: { body: string; sp: Query }) {
   return (
     <Frame sidebar={false}>
       <h1>聯繫</h1>
+      <iframe
+        title=""
+        aria-hidden="true"
+        tabIndex={-1}
+        src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMSIgaGVpZ2h0PSIxIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg=="
+        style={{ display: "none" }}
+      />
       {map ? <iframe title="地圖" src={map[0]} loading="lazy" referrerPolicy="no-referrer" /> : null}
-      {one(sp.sent) === "1" ? <p className="ok">已收到。郵件未接上，所以不會對外寄出。</p> : null}
+      {one(sp.sent) === "1" ? (
+        <p className="ok">{one(sp.mailed) === "1" ? "已收到，並已電郵通知。" : "已收到。郵件未接上，所以不會對外寄出。"}</p>
+      ) : null}
       {error === "invalid" ? <p className="error">請填名稱、標題和內容。</p> : null}
       {error === "email" ? <p className="error">電郵格式不正確。</p> : null}
       {error === "rate" ? <p className="error">太頻密，請稍後再試。</p> : null}
@@ -415,7 +547,11 @@ function Membership({ content, user, sp }: { content: { path: string; title: str
       ) : null}
       {code === "pmpro_checkout" ? (
         <form action={checkoutAction}>
-          <p className="notice">付款供應商未連接。送出只會建立「待處理」會籍，不會扣款。</p>
+          <p className="notice">
+            {stripeConfigured()
+              ? "將透過 Stripe 安全付款；付款完成後會籍會自動啟用。"
+              : "付款供應商未連接。送出只會建立「待處理」會籍，不會扣款。"}
+          </p>
           {plans.length ? plans.map((plan: { id: string; name: string }) => (
             <label key={plan.id}><input type="radio" name="plan" value={plan.id} required /> {plan.name}</label>
           )) : <p>沒有可加入的會籍。</p>}
@@ -434,7 +570,9 @@ function Membership({ content, user, sp }: { content: { path: string; title: str
       {code === "pmpro_invoice" ? (
         user && paymentEventsFor(user.id).length ? <ul>{paymentEventsFor(user.id).map((event: { event_id: string; status: string; processed_at: string }) => <li key={event.event_id}>{event.processed_at} {event.status}</li>)}</ul> : <p>沒有發票。</p>
       ) : null}
-      {code === "pmpro_billing" ? <p className="notice">沒有保存信用卡。付款供應商未連接。</p> : null}
+      {code === "pmpro_billing" ? (
+        <p className="notice">{stripeConfigured() ? "信用卡資料由 Stripe 安全處理，本網站不保存卡號。" : "沒有保存信用卡。付款供應商未連接。"}</p>
+      ) : null}
       {code === "pmpro_confirmation" || one(sp.status) === "pending" ? (
         <p>{memberships[0] ? `最新會籍：${memberships[0].plan}（${memberships[0].status}）` : "未有會籍。"}</p>
       ) : null}
@@ -456,22 +594,29 @@ function Membership({ content, user, sp }: { content: { path: string; title: str
   );
 }
 
-function Single({ content, sp, user }: { content: { id: string; title: string; path: string; body: string; image?: string | null; imageAlt?: string; caption?: string; publishedLocal?: string | null; authorName?: string; authorSlug?: string; categories?: { slug: string; name: string; color: string }[]; tags?: { slug: string; name: string }[]; readMinutes?: number | null; views?: number | null; commentStatus?: string; membersOnly?: boolean; metadata?: { readSource?: string } }; sp: Query; user: { display_name?: string; email?: string } | null }) {
+function Single({ content, sp, user }: { content: { id: string; title: string; path: string; slug?: string; type?: string; body: string; excerpt?: string; image?: string | null; imageAlt?: string; caption?: string; publishedLocal?: string | null; updatedAt?: string; authorName?: string; authorSlug?: string; categories?: { slug: string; name: string; color: string }[]; tags?: { slug: string; name: string }[]; readMinutes?: number | null; views?: number | null; commentStatus?: string; membersOnly?: boolean; sticky?: boolean; commentCount?: number; metaTitle?: string | null; metaDescription?: string | null; metadata?: { readSource?: string } }; sp: Query; user: { display_name?: string; email?: string } | null }) {
   const note = one(sp.comment);
   const messages: Record<string, string> = {
     pending: "留言已送出，等待審核。",
     rate: "太頻密，請稍後再試。",
     invalid: "請填名稱和有效電郵。",
   };
+  const related = relatedPosts(content, 3);
+  const adjacent = adjacentPosts(content);
+  const settings = siteSettings();
+  const shareUrl = canonicalUrl(content.path);
+  const shareTitle = encodeURIComponent(content.title);
   return (
-    <Frame>
-      <article>
+    <Frame sidebar={false}>
+      <article className="single-article">
         <h1>{content.title}</h1>
         <div className="byline">
           {content.authorSlug ? <a href={`/author/${content.authorSlug}/`}>{content.authorName}</a> : null}
           {content.publishedLocal ? <time dateTime={content.publishedLocal.slice(0, 10)}>{formatDate(content.publishedLocal)}</time> : null}
           {content.views != null ? <span>{content.views} Views</span> : null}
-          {content.readMinutes ? <span>{content.readMinutes} Min Read{content.metadata?.readSource === "estimated" ? "" : ""}</span> : null}
+          {content.readMinutes ? <span>{content.readMinutes} Min Read</span> : null}
+          <a href={`${content.path}#show-comments`} title={`${content.commentCount ?? 0} Comments`}>{content.commentCount ?? 0}</a>
+          <span title="Featured" aria-label="Featured">★</span>
         </div>
         {content.image ? <img className="single-hero" src={content.image} alt={content.imageAlt || content.title} /> : null}
         {content.caption ? <p className="meta">{content.caption}</p> : null}
@@ -481,30 +626,97 @@ function Single({ content, sp, user }: { content: { id: string; title: string; p
         </div>
         {content.membersOnly ? <p className="notice">這篇在匯出時是會員限定。公開匯出只有限制提示，沒有正文。</p> : null}
         <Prose html={content.body || ""} />
-        <section id="show-comments" className="comments">
-          <h2>留言</h2>
-          {note ? <p className={note === "pending" ? "ok" : "error"}>{messages[note] || note}</p> : null}
-          <CommentList contentId={content.id} />
-          {content.commentStatus === "closed" ? <p>留言已關閉。</p> : (
-            <form action={commentAction}>
-              <input type="hidden" name="contentId" value={content.id} />
-              <input type="hidden" name="path" value={content.path} />
-              <div className="hp"><input name="website" tabIndex={-1} autoComplete="off" /></div>
-              <div className="field"><label htmlFor="author">名稱</label><input id="author" name="author" required defaultValue={user?.display_name || ""} /></div>
-              <div className="field"><label htmlFor="email">電郵</label><input id="email" name="email" type="email" required defaultValue={user?.email || ""} /></div>
-              <div className="field"><label htmlFor="comment">留言</label><textarea id="comment" name="comment" required rows={5} /></div>
-              <SubmitButton>送出</SubmitButton>
-            </form>
-          )}
+        <section id="show-comments" className="comments epcl-comments hidden">
+          <div id="comments" className="section hosted">
+            <h3 className="comment-reply-title title bordered">
+              發佈留言{" "}
+              <small><a href="#respond" style={{ display: "none" }}>取消回覆</a></small>
+            </h3>
+            {note ? <p className={note === "pending" ? "ok" : "error"}>{messages[note] || note}</p> : null}
+            <CommentList contentId={content.id} />
+            {content.commentStatus === "closed" ? <p>留言已關閉。</p> : (
+              <form action={commentAction} id="respond" className="comment-form">
+                <input type="hidden" name="contentId" value={content.id} />
+                <input type="hidden" name="path" value={content.path} />
+                <div className="hp"><input name="hp_field" tabIndex={-1} autoComplete="off" /></div>
+                <div className="field"><label htmlFor="comment">留言</label><textarea id="comment" name="comment" required rows={6} placeholder="Comment" /></div>
+                <div className="field"><label htmlFor="author">名稱</label><input id="author" name="author" required placeholder="Name" defaultValue={user?.display_name || ""} /></div>
+                <div className="field"><label htmlFor="email">電郵</label><input id="email" name="email" type="email" required placeholder="Email" defaultValue={user?.email || ""} /></div>
+                <div className="field"><label htmlFor="url">網站</label><input id="url" name="url" type="url" placeholder="Website" /></div>
+                <label style={{ display: "block", marginBottom: 12 }}>
+                  <input type="checkbox" name="wp-comment-cookies-consent" value="yes" style={{ width: "auto", marginRight: 6 }} />
+                  在瀏覽器中儲存顯示名稱、電子郵件地址及個人網站網址，以供下次發佈留言時使用。
+                </label>
+                <SubmitButton>發佈留言</SubmitButton>
+              </form>
+            )}
+          </div>
         </section>
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
-          "@context": "https://schema.org",
-          "@type": "BlogPosting",
-          headline: content.title,
-          datePublished: content.publishedLocal,
-          author: { "@type": "Person", name: content.authorName },
-          image: content.image || undefined,
-        }) }} />
+        <div className="share-buttons section np-bottom">
+          <p className="title small">Share Article:</p>
+          <div className="epcl-share-bottom">
+            <a className="facebook button circle" rel="nofollow noopener" href={`https://www.facebook.com/sharer/sharer.php?u=${shareUrl}`} target="_blank" aria-label="Share on Facebook">f</a>
+            <a className="twitter button circle" rel="nofollow noopener" href={`http://twitter.com/share?text=${shareTitle}&url=${shareUrl}`} target="_blank" aria-label="Share on Twitter">t</a>
+            <a className="email button circle" rel="nofollow noopener" href={`mailto:?subject=${shareTitle}&body=${shareUrl}`} aria-label="Share by Email">@</a>
+            <a className="whatsapp button circle" rel="nofollow noopener" href={`https://api.whatsapp.com/send?text=${shareUrl}`} target="_blank" aria-label="Share on WhatsApp">w</a>
+          </div>
+          <div className="permalink">
+            <input type="text" name="shortlink" value={`${siteBase()}${content.path}`} id="copy-link" readOnly aria-label="Copy Link" />
+          </div>
+        </div>
+        {related.length ? (
+          <section className="related section" id="epcl-related-stories">
+            <h3 className="title bordered">You might also like</h3>
+            <div className="cards cols-3 related-cards">
+              {related.map((post: { id: string; path: string; title: string; image?: string | null; imageAlt?: string }) => (
+                <article className="card" key={post.id}>
+                  <a className="card-media" href={post.path}>
+                    {post.image ? <img src={post.image} alt={post.imageAlt || post.title} /> : <span className="ph" />}
+                  </a>
+                  <h4><a href={post.path}>{post.title}</a></h4>
+                </article>
+              ))}
+            </div>
+          </section>
+        ) : null}
+        {adjacent.next || adjacent.prev ? (
+          <section className="siblings section" id="epcl-other-stories">
+            <h3 className="title bordered">Other stories</h3>
+            <div className="sibling-grid">
+              {adjacent.next ? (
+                <a className="sibling-card next" href={adjacent.next.path}>
+                  {adjacent.next.image ? <img src={adjacent.next.image} alt={adjacent.next.imageAlt || adjacent.next.title} /> : <span className="ph" />}
+                  <span className="info">
+                    <strong>{adjacent.next.title}</strong>
+                    <em>Next Story</em>
+                  </span>
+                </a>
+              ) : null}
+              {adjacent.prev ? (
+                <a className="sibling-card prev" href={adjacent.prev.path}>
+                  {adjacent.prev.image ? <img src={adjacent.prev.image} alt={adjacent.prev.imageAlt || adjacent.prev.title} /> : <span className="ph" />}
+                  <span className="info">
+                    <strong>{adjacent.prev.title}</strong>
+                    <em>Previous Story</em>
+                  </span>
+                </a>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
+        <JsonLd data={buildPageJsonLd({
+          siteTitle: settings.siteTitle,
+          siteDescription: settings.siteDescription,
+          path: content.path,
+          title: content.metaTitle || `${content.title} - ${settings.siteTitle}`,
+          description: stripTags(content.metaDescription || content.excerpt || content.body || "").slice(0, 160),
+          content,
+          breadcrumbs: [
+            { name: "Home", url: canonicalUrl("/") },
+            ...(content.categories?.[0] ? [{ name: content.categories[0].name, url: canonicalUrl(`/category/${content.categories[0].slug}/`) }] : []),
+            { name: content.title, url: canonicalUrl(content.path) },
+          ],
+        })} />
       </article>
     </Frame>
   );

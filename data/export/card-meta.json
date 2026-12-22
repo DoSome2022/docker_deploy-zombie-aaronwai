@@ -1,26 +1,482 @@
 {
-  "/環保餐具的好處/": {
-    "views": 388,
-    "read": 3
+  "/3-ideas-to-keep-you-healthy-and-strong/": {
+    "views": 526,
+    "read": 1
   },
-  "/寧靜之旅/": {
-    "views": 386,
+  "/the-meaning-of-health-has-evolved-over-time/": {
+    "views": 503,
+    "read": 1
+  },
+  "/hello-world/": {
+    "views": 983,
+    "read": 1
+  },
+  "/mac-in-hong-kong/": {
+    "views": 411,
+    "read": 1
+  },
+  "/手機連電腦-語音輸入方法/": {
+    "views": 607,
+    "read": 1
+  },
+  "/為什麼要寫blog/": {
+    "views": 637,
+    "read": 1
+  },
+  "/簡單的防曬信息/": {
+    "views": 773,
     "read": 2
   },
-  "/溫泉/": {
-    "views": 399,
-    "read": 3
+  "/建立wordpress網站中伏記/": {
+    "views": 668,
+    "read": 11
   },
-  "/血氧/": {
-    "views": 404,
-    "read": 5
+  "/macs-keyboard-trackpad-mouse-入門操作/": {
+    "views": 2478,
+    "read": 1
   },
-  "/copy-and-paste-不再/": {
-    "views": 1662,
+  "/168斷食減肥法-個人分享/": {
+    "views": 887,
+    "read": 2
+  },
+  "/intraday-action-plan/": {
+    "views": null,
+    "read": 1
+  },
+  "/supply-demand/": {
+    "views": 464,
+    "read": 1
+  },
+  "/mac-雙屏小竅門/": {
+    "views": 2373,
     "read": 1
   },
   "/mac-sticky-notes-便條紙/": {
-    "views": 1488,
+    "views": 2412,
     "read": 1
+  },
+  "/intraday-action-plan-ii-follow-up/": {
+    "views": 491,
+    "read": 1
+  },
+  "/科技與生活-反思/": {
+    "views": 732,
+    "read": 2
+  },
+  "/備份/": {
+    "views": 718,
+    "read": 2
+  },
+  "/永遠的老師/": {
+    "views": 685,
+    "read": 1
+  },
+  "/jan-2021-class-followup-i/": {
+    "views": 394,
+    "read": 1
+  },
+  "/jan-2021-class-followup-ii/": {
+    "views": 425,
+    "read": 1
+  },
+  "/march-6-weekly-update/": {
+    "views": 416,
+    "read": 1
+  },
+  "/forecast-update-march-9/": {
+    "views": 372,
+    "read": 1
+  },
+  "/jan-class-update-iii/": {
+    "views": 427,
+    "read": 1
+  },
+  "/weekly-review-march-13-2021/": {
+    "views": 399,
+    "read": 1
+  },
+  "/瘋狂的mac建構/": {
+    "views": 691,
+    "read": 1
+  },
+  "/weekly-march-20/": {
+    "views": 397,
+    "read": 1
+  },
+  "/march-26-daily-study/": {
+    "views": 381,
+    "read": 1
+  },
+  "/weekly-march-27-review/": {
+    "views": 429,
+    "read": 1
+  },
+  "/march-monthly-review/": {
+    "views": 361,
+    "read": 1
+  },
+  "/weekly-review-april-2/": {
+    "views": 366,
+    "read": 1
+  },
+  "/大數據/": {
+    "views": 746,
+    "read": 11
+  },
+  "/weekly-april-10-review/": {
+    "views": 401,
+    "read": 1
+  },
+  "/weekly-april-17-2021/": {
+    "views": 405,
+    "read": 1
+  },
+  "/weekly-april-24/": {
+    "views": 370,
+    "read": 1
+  },
+  "/april-monthly-review/": {
+    "views": 400,
+    "read": 1
+  },
+  "/weekly-may-1/": {
+    "views": 415,
+    "read": 1
+  },
+  "/weekly-review-may-8-2021/": {
+    "views": 372,
+    "read": 1
+  },
+  "/weekly-review-may-15-2021/": {
+    "views": 374,
+    "read": 1
+  },
+  "/weekly-review-may-22-2021/": {
+    "views": 384,
+    "read": 1
+  },
+  "/weekly-review-may-29-2021/": {
+    "views": 387,
+    "read": 1
+  },
+  "/may-monthly-review/": {
+    "views": 402,
+    "read": 1
+  },
+  "/weekly-review-june-5-2021/": {
+    "views": 364,
+    "read": 1
+  },
+  "/weekly-review-june-12-2021/": {
+    "views": 347,
+    "read": 1
+  },
+  "/weekly-june-19-2021/": {
+    "views": 375,
+    "read": 1
+  },
+  "/june-2021-monthly-review/": {
+    "views": 353,
+    "read": 1
+  },
+  "/weekly-review-july-7-2021/": {
+    "views": 345,
+    "read": 1
+  },
+  "/weekly-review-july-10-2021/": {
+    "views": 345,
+    "read": 1
+  },
+  "/weekly-review-july-17-2021/": {
+    "views": 340,
+    "read": 1
+  },
+  "/weekly-review-july-24-2021/": {
+    "views": 362,
+    "read": 1
+  },
+  "/july-2021-monthly-review/": {
+    "views": 358,
+    "read": 1
+  },
+  "/july-31-2021-cot/": {
+    "views": 343,
+    "read": 1
+  },
+  "/weekly-review-aug-7th-2021/": {
+    "views": 341,
+    "read": 1
+  },
+  "/weekly-review-aug-14-2021/": {
+    "views": 335,
+    "read": 1
+  },
+  "/weekly-review-aug-21st-2021/": {
+    "views": 355,
+    "read": 1
+  },
+  "/weekly-review-aug-28-2021/": {
+    "views": 322,
+    "read": 1
+  },
+  "/aug-2021-monthly-review/": {
+    "views": 349,
+    "read": 1
+  },
+  "/weekly-review-sep-4-2021/": {
+    "views": 332,
+    "read": 1
+  },
+  "/weekly-sep-11-2021/": {
+    "views": 328,
+    "read": 1
+  },
+  "/weekly-sep-18-2021/": {
+    "views": 330,
+    "read": 1
+  },
+  "/weekly-review-sept-25-2021/": {
+    "views": 342,
+    "read": 1
+  },
+  "/sept-monthly-review/": {
+    "views": 354,
+    "read": 1
+  },
+  "/weekly-oct-9th-2021/": {
+    "views": 323,
+    "read": 1
+  },
+  "/weekly-review-oct-16-2021/": {
+    "views": 337,
+    "read": 1
+  },
+  "/weekly-review-oct-23-2021/": {
+    "views": 341,
+    "read": 1
+  },
+  "/monthly-review-oct-2021/": {
+    "views": 338,
+    "read": 1
+  },
+  "/weekly-review-oct-30-2021/": {
+    "views": 336,
+    "read": 1
+  },
+  "/weekly-review-nov-6th-2021/": {
+    "views": 334,
+    "read": 1
+  },
+  "/weekly-review-nov-13-2021/": {
+    "views": 340,
+    "read": 1
+  },
+  "/weekly-review-nov-20-2021/": {
+    "views": null,
+    "read": 1
+  },
+  "/weekly-review-nov-27-2021/": {
+    "views": null,
+    "read": 1
+  },
+  "/special-addon-nov-28-2021/": {
+    "views": null,
+    "read": 1
+  },
+  "/monthly-review-nov-2021/": {
+    "views": null,
+    "read": 1
+  },
+  "/weekly-review-dec-3rd-2021/": {
+    "views": null,
+    "read": 1
+  },
+  "/weekly-review-dec-4th-2021/": {
+    "views": null,
+    "read": 1
+  },
+  "/weekly-review-dec-11th-2021/": {
+    "views": null,
+    "read": 1
+  },
+  "/yearly-review-2021/": {
+    "views": null,
+    "read": 1
+  },
+  "/weekly-review-dec-18th-2021/": {
+    "views": null,
+    "read": 1
+  },
+  "/weekly-review-dec-25th-2021/": {
+    "views": null,
+    "read": 1
+  },
+  "/jan-1st-2022/": {
+    "views": null,
+    "read": 1
+  },
+  "/jan-8th-2022/": {
+    "views": null,
+    "read": 1
+  },
+  "/jan-15th-2020/": {
+    "views": null,
+    "read": 1
+  },
+  "/jan-22th-2022/": {
+    "views": null,
+    "read": 1
+  },
+  "/weekly-jan-29th-2022/": {
+    "views": null,
+    "read": 1
+  },
+  "/weekly-feb-5th-2022/": {
+    "views": null,
+    "read": 1
+  },
+  "/feb-12th-2022/": {
+    "views": null,
+    "read": 1
+  },
+  "/weekly-feb-19-2022/": {
+    "views": null,
+    "read": 1
+  },
+  "/feb-26th-2022/": {
+    "views": null,
+    "read": 1
+  },
+  "/feb-2022-review/": {
+    "views": null,
+    "read": 1
+  },
+  "/weekly-march-5th-2022/": {
+    "views": null,
+    "read": 1
+  },
+  "/march-12th-2022/": {
+    "views": null,
+    "read": 1
+  },
+  "/march-19th-2022/": {
+    "views": null,
+    "read": 1
+  },
+  "/weekly-march-26th-2022/": {
+    "views": null,
+    "read": 1
+  },
+  "/march-2022/": {
+    "views": null,
+    "read": 1
+  },
+  "/weekly-april-2nd-2022/": {
+    "views": null,
+    "read": 1
+  },
+  "/april-9th-2022/": {
+    "views": null,
+    "read": 1
+  },
+  "/weekly-april-15th-2022/": {
+    "views": null,
+    "read": 1
+  },
+  "/april-23rd-2022/": {
+    "views": null,
+    "read": 1
+  },
+  "/april-2022-review/": {
+    "views": null,
+    "read": 1
+  },
+  "/copy-and-paste-不再/": {
+    "views": 2569,
+    "read": 1
+  },
+  "/血氧/": {
+    "views": 433,
+    "read": 5
+  },
+  "/溫泉/": {
+    "views": 427,
+    "read": 3
+  },
+  "/寧靜之旅/": {
+    "views": 409,
+    "read": 2
+  },
+  "/環保餐具的好處/": {
+    "views": 413,
+    "read": 3
+  },
+  "/工業大革命/": {
+    "views": 384,
+    "read": 3
+  },
+  "/養生四寶/": {
+    "views": 442,
+    "read": 1
+  },
+  "/零基礎學-it-全攻略/": {
+    "views": 222,
+    "read": 8
+  },
+  "/培養學習-it-的動機/": {
+    "views": 222,
+    "read": 4
+  },
+  "/如何轉型做-it-業者/": {
+    "views": 227,
+    "read": 13
+  },
+  "/運動與大數據/": {
+    "views": 219,
+    "read": 2
+  },
+  "/體育運動與數字的關係/": {
+    "views": 231,
+    "read": 5
+  },
+  "/智能家居與生活：ai-帶來的利與弊/": {
+    "views": 243,
+    "read": 7
+  },
+  "/ai-世界讓人混亂？/": {
+    "views": 1905,
+    "read": 4
+  },
+  "/未來，ai-真的能取代醫生嗎？/": {
+    "views": 213,
+    "read": 7
+  },
+  "/openclaw-一定要用-m4-mac-mini？深度解析：從各類硬件到小白入/": {
+    "views": 315,
+    "read": 6
+  },
+  "/意識/": {
+    "views": 172,
+    "read": 20
+  },
+  "/ai話乜乜乜/": {
+    "views": 163,
+    "read": 13
+  },
+  "/而家做網站，應該揀「罐頭」定自己砌？/": {
+    "views": 173,
+    "read": 13
+  },
+  "/《用了3日ai會議紀要，我發現打工人崩潰的不是開/": {
+    "views": 120,
+    "read": 19
+  },
+  "/ram-點解升到咁？直擊下咩黎！/": {
+    "views": 1774,
+    "read": 12
+  },
+  "/幾十年黎，有咩淘汰極都仲有？/": {
+    "views": 102,
+    "read": 14
   }
 }

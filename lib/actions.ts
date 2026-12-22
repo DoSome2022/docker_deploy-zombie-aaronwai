@@ -9,18 +9,33 @@ import {
   audit,
   cancelMembership,
   checkoutMembership,
+  deleteMedia,
+  deleteTaxonomy,
+  deleteUser,
+  getPlanById,
   login,
   openSession,
   requestReset,
   resetPassword,
+  restoreRevision,
   revokeToken,
   saveContent,
+  saveMenus,
   savePlan,
+  saveSiteSettings,
+  saveTaxonomy,
+  saveUploadedMedia,
+  saveUser,
+  saveWidgetSettings,
   setCommentStatus,
+  setMembershipProviderRef,
+  updateMedia,
   updateProfile,
 } from "./db.mjs";
 import { safeNext } from "./html.mjs";
 import { currentUser, sessionToken } from "./auth";
+import { mailConfigured, sendMail, siteUrl } from "./mail";
+import { createStripeCheckout, stripeConfigured } from "./stripe";
 
 const hits = new Map<string, number[]>();
 
@@ -39,13 +54,13 @@ async function ip() {
   return h.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
 }
 
-function cookie(token: string) {
+function cookie(token: string, remember = false) {
   return {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax" as const,
     path: "/",
-    maxAge: 14 * 24 * 60 * 60,
+    maxAge: (remember ? 30 : 14) * 24 * 60 * 60,
     value: token,
     name: "aw_session",
   };
@@ -61,7 +76,7 @@ export async function loginAction(formData: FormData) {
   if (!user) redirect(fail);
   const token = openSession(user.id);
   const jar = await cookies();
-  jar.set(cookie(token));
+  jar.set(cookie(token, String(formData.get("rememberme") || "") === "forever"));
   audit(user.id, "auth.login", user.slug);
   redirect(next);
 }
@@ -77,9 +92,22 @@ export async function logoutAction() {
 export async function resetRequestAction(formData: FormData) {
   const ident = String(formData.get("log") || "");
   if (await limited(`reset:${await ip()}`, 5, 10 * 60 * 1000)) redirect("/login/?action=reset_pass&error=rate");
-  const token = requestReset(ident);
-  const dev = process.env.NODE_ENV !== "production" && token ? `&dev=${encodeURIComponent(token)}` : "";
-  redirect(`/login/?action=reset_pass&sent=1${dev}`);
+  const reset = requestReset(ident);
+  let mailed = false;
+  if (reset?.email && mailConfigured()) {
+    try {
+      mailed = await sendMail({
+        to: reset.email,
+        subject: "重設密碼 - Aaron 世界",
+        text: `請開啟以下連結重設密碼（一小時內有效）：\n${siteUrl()}/login/?action=reset_pass&key=${encodeURIComponent(reset.token)}`,
+        html: `<p>請開啟以下連結重設密碼（一小時內有效）：</p><p><a href="${siteUrl()}/login/?action=reset_pass&key=${encodeURIComponent(reset.token)}">重設密碼</a></p>`,
+      });
+    } catch {
+      mailed = false;
+    }
+  }
+  const dev = process.env.NODE_ENV !== "production" && reset ? `&dev=${encodeURIComponent(reset.token)}` : "";
+  redirect(`/login/?action=reset_pass&sent=1${mailed ? "&mailed=1" : ""}${dev}`);
 }
 
 export async function resetPasswordAction(formData: FormData) {
@@ -93,7 +121,7 @@ export async function resetPasswordAction(formData: FormData) {
 
 export async function commentAction(formData: FormData) {
   const path = safeNext(String(formData.get("path") || "/"));
-  if (String(formData.get("website") || "")) redirect(`${path}#show-comments`);
+  if (String(formData.get("hp_field") || "")) redirect(`${path}#show-comments`);
   if (await limited(`comment:${await ip()}`, 6, 10 * 60 * 1000)) redirect(`${path}?comment=rate#show-comments`);
   const user = await currentUser();
   const email = String(formData.get("email") || user?.email || "");
@@ -129,7 +157,21 @@ export async function contactAction(formData: FormData) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) redirect("/contact/?error=email");
   const dedupe = `${email}:${subject}:${message}`.slice(0, 300);
   addSubmission("contact", { name, email, subject, message }, dedupe);
-  redirect("/contact/?sent=1");
+  let mailed = false;
+  if (mailConfigured()) {
+    const to = process.env.CONTACT_EMAIL || process.env.MAIL_FROM || "";
+    try {
+      mailed = await sendMail({
+        to,
+        subject: `[網站表單] ${subject}`,
+        text: `名稱：${name}\n電郵：${email}\n主旨：${subject}\n\n${message}`,
+        html: `<p><b>名稱：</b>${name}</p><p><b>電郵：</b>${email}</p><p><b>主旨：</b>${subject}</p><p>${message.replace(/\n/g, "<br />")}</p>`,
+      });
+    } catch {
+      mailed = false;
+    }
+  }
+  redirect(`/contact/?sent=1${mailed ? "&mailed=1" : ""}`);
 }
 
 export async function profileAction(formData: FormData) {
@@ -148,12 +190,29 @@ export async function checkoutAction(formData: FormData) {
   const user = await currentUser();
   const planId = String(formData.get("plan") || "");
   if (!user) redirect(`/login/?next=${encodeURIComponent("/會員會籍戶口/會員會籍結帳/")}`);
+  let externalUrl = "";
   try {
-    checkoutMembership(user.id, planId);
+    const plan = getPlanById(planId);
+    if (!plan) throw new Error("沒有這個會籍");
+    const membershipId = checkoutMembership(user.id, planId);
+    const price = typeof plan.rules?.price === "number" ? plan.rules.price : null;
+    if (stripeConfigured() && price && price > 0) {
+      const session = await createStripeCheckout({
+        membershipId,
+        planName: plan.name,
+        price,
+        userEmail: user.email,
+        successUrl: `${siteUrl()}/會員會籍戶口/確認會員會籍/?status=success`,
+        cancelUrl: `${siteUrl()}/會員會籍戶口/會員會籍結帳/?canceled=1`,
+      });
+      setMembershipProviderRef(membershipId, session.id);
+      externalUrl = session.url;
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : "error";
     redirect(`/會員會籍戶口/會員會籍結帳/?error=${encodeURIComponent(message)}`);
   }
+  if (externalUrl) redirect(externalUrl);
   redirect("/會員會籍戶口/確認會員會籍/?status=pending");
 }
 
@@ -178,6 +237,11 @@ async function requireAdmin() {
 export async function saveContentAction(formData: FormData) {
   const user = await requireAdmin();
   const categories = formData.getAll("categories").map(String);
+  const tags = formData.getAll("tags").map(String);
+  const newTags = String(formData.get("newTags") || "")
+    .split(/[,，\n]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
   const id = String(formData.get("id") || "");
   let saved = "";
   try {
@@ -194,10 +258,15 @@ export async function saveContentAction(formData: FormData) {
         publishedLocal: String(formData.get("publishedLocal") || ""),
         commentStatus: String(formData.get("commentStatus") || "open"),
         membersOnly: formData.get("membersOnly") === "1",
+        sticky: formData.get("sticky") === "1",
         categories,
+        tags,
+        newTags,
         metaTitle: String(formData.get("metaTitle") || ""),
         metaDescription: String(formData.get("metaDescription") || ""),
         image: String(formData.get("image") || ""),
+        imageAlt: String(formData.get("imageAlt") || ""),
+        imageCaption: String(formData.get("imageCaption") || ""),
       },
       user.id,
     );
@@ -205,16 +274,163 @@ export async function saveContentAction(formData: FormData) {
     const message = error instanceof Error ? error.message : "error";
     redirect(`/admin/edit/?id=${id}&error=${encodeURIComponent(message)}`);
   }
-  revalidatePath("/");
-  revalidatePath(String(formData.get("publicPath") || "/"));
+  revalidatePath("/", "layout");
   redirect(`/admin/edit/?id=${saved}&saved=1`);
+}
+
+export async function saveWidgetsAction(formData: FormData) {
+  const user = await requireAdmin();
+  try {
+    saveWidgetSettings(user.id, {
+      mode: String(formData.get("mode") || "manual"),
+      count: formData.get("count"),
+      footerCount: formData.get("footerCount"),
+      popularTitle: String(formData.get("popularTitle") || ""),
+      tagcloudTitle: String(formData.get("tagcloudTitle") || ""),
+      manualPaths: String(formData.get("manualPaths") || "")
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "error";
+    redirect(`/admin/widgets/?error=${encodeURIComponent(message)}`);
+  }
+  revalidatePath("/", "layout");
+  redirect("/admin/widgets/?saved=1");
+}
+
+export async function saveTaxonomyAction(formData: FormData) {
+  const user = await requireAdmin();
+  const id = String(formData.get("id") || "");
+  const kind = String(formData.get("kind") || "category");
+  try {
+    saveTaxonomy(user.id, {
+      id: id || null,
+      kind,
+      name: String(formData.get("name") || ""),
+      slug: String(formData.get("slug") || ""),
+      description: String(formData.get("description") || ""),
+      color: String(formData.get("color") || ""),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "error";
+    redirect(`/admin/taxonomies/?error=${encodeURIComponent(message)}#${kind}`);
+  }
+  revalidatePath("/", "layout");
+  redirect(`/admin/taxonomies/?saved=1#${kind}`);
+}
+
+export async function deleteTaxonomyAction(formData: FormData) {
+  const user = await requireAdmin();
+  const kind = String(formData.get("kind") || "category");
+  try {
+    deleteTaxonomy(user.id, String(formData.get("id") || ""));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "error";
+    redirect(`/admin/taxonomies/?error=${encodeURIComponent(message)}#${kind}`);
+  }
+  revalidatePath("/", "layout");
+  redirect(`/admin/taxonomies/?deleted=1#${kind}`);
+}
+
+export async function uploadMediaAction(formData: FormData) {
+  const user = await requireAdmin();
+  try {
+    const file = formData.get("file");
+    if (!(file instanceof File) || !file.size) throw new Error("請選擇檔案");
+    const data = Buffer.from(await file.arrayBuffer());
+    saveUploadedMedia(user.id, {
+      originalName: file.name,
+      mimeType: file.type || "",
+      data,
+      alt: String(formData.get("alt") || ""),
+      caption: String(formData.get("caption") || ""),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "error";
+    redirect(`/admin/media/?error=${encodeURIComponent(message)}`);
+  }
+  revalidatePath("/", "layout");
+  redirect("/admin/media/?saved=1");
+}
+
+export async function updateMediaAction(formData: FormData) {
+  const user = await requireAdmin();
+  const id = String(formData.get("id") || "");
+  try {
+    updateMedia(user.id, id, {
+      alt: String(formData.get("alt") || ""),
+      caption: String(formData.get("caption") || ""),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "error";
+    redirect(`/admin/media/?error=${encodeURIComponent(message)}`);
+  }
+  redirect("/admin/media/?saved=1");
+}
+
+export async function deleteMediaAction(formData: FormData) {
+  const user = await requireAdmin();
+  try {
+    deleteMedia(user.id, String(formData.get("id") || ""));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "error";
+    redirect(`/admin/media/?error=${encodeURIComponent(message)}`);
+  }
+  redirect("/admin/media/?deleted=1");
+}
+
+export async function saveUserAction(formData: FormData) {
+  const user = await requireAdmin();
+  const id = String(formData.get("id") || "");
+  try {
+    const targetRole = String(formData.get("role") || "author");
+    const targetStatus = String(formData.get("status") || "active");
+    if (id === user.id && (targetRole !== "admin" || targetStatus !== "active")) {
+      throw new Error("不能移除或停用自己的管理員帳戶");
+    }
+    saveUser(user.id, {
+      id: id || null,
+      displayName: String(formData.get("displayName") || ""),
+      slug: String(formData.get("slug") || ""),
+      email: String(formData.get("email") || ""),
+      bio: String(formData.get("bio") || ""),
+      avatar: String(formData.get("avatar") || ""),
+      url: String(formData.get("url") || ""),
+      role: targetRole,
+      status: targetStatus,
+      password: String(formData.get("password") || ""),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "error";
+    redirect(`/admin/users/${id ? `?id=${id}&` : "?"}error=${encodeURIComponent(message)}`);
+  }
+  revalidatePath("/", "layout");
+  redirect(`/admin/users/?id=${id || "new"}&saved=1`);
+}
+
+export async function deleteUserAction(formData: FormData) {
+  const user = await requireAdmin();
+  try {
+    deleteUser(user.id, String(formData.get("id") || ""));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "error";
+    redirect(`/admin/users/?error=${encodeURIComponent(message)}`);
+  }
+  redirect("/admin/users/?deleted=1");
 }
 
 export async function moderateAction(formData: FormData) {
   const user = await requireAdmin();
-  setCommentStatus(String(formData.get("id") || ""), String(formData.get("status") || ""), user.id);
-  revalidatePath("/");
-  redirect("/admin/comments/");
+  try {
+    setCommentStatus(String(formData.get("id") || ""), String(formData.get("status") || ""), user.id);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "error";
+    redirect(`/admin/comments/?error=${encodeURIComponent(message)}`);
+  }
+  revalidatePath("/", "layout");
+  redirect("/admin/comments/?saved=1");
 }
 
 export async function savePlanAction(formData: FormData) {
@@ -226,4 +442,46 @@ export async function savePlanAction(formData: FormData) {
     note: String(formData.get("note") || ""),
   });
   redirect("/admin/?plan=1");
+}
+
+export async function restoreRevisionAction(formData: FormData) {
+  const user = await requireAdmin();
+  const revisionId = String(formData.get("revisionId") || "");
+  const contentId = String(formData.get("contentId") || "");
+  let restoredId = "";
+  try {
+    restoredId = restoreRevision(user.id, revisionId);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "error";
+    redirect(`/admin/revisions/?id=${contentId}&error=${encodeURIComponent(message)}`);
+  }
+  revalidatePath("/", "layout");
+  redirect(`/admin/edit/?id=${restoredId}&saved=1`);
+}
+
+export async function saveMenusAction(formData: FormData) {
+  const user = await requireAdmin();
+  try {
+    saveMenus(user.id, {
+      navText: String(formData.get("navMenu") || ""),
+      footerText: String(formData.get("footerMenu") || ""),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "error";
+    redirect(`/admin/menus/?error=${encodeURIComponent(message)}`);
+  }
+  revalidatePath("/", "layout");
+  redirect("/admin/menus/?saved=1");
+}
+
+export async function saveSiteSettingsAction(formData: FormData) {
+  const user = await requireAdmin();
+  saveSiteSettings(user.id, {
+    siteTitle: String(formData.get("siteTitle") || ""),
+    siteDescription: String(formData.get("siteDescription") || ""),
+    homeMetaTitle: String(formData.get("homeMetaTitle") || ""),
+    homeMetaDescription: String(formData.get("homeMetaDescription") || ""),
+  });
+  revalidatePath("/", "layout");
+  redirect("/admin/settings/?saved=1");
 }
