@@ -1,81 +1,189 @@
-# Aaron 世界 — WordPress → Next.js
-
-Next.js 15（App Router）重建版。首次啟動會由 `data/export/*.json`（WordPress REST 匯出快照）建立 `data/site.sqlite`；之後只會使用本機資料，不會再被匯出檔覆蓋。
-
-## 開發
-
-```bash
-npm install
-cp .env.example .env.local   # 設定自訂 ADMIN_PASSWORD / NEXT_PUBLIC_SITE_URL
-npm run dev                  # http://localhost:3000
-npm run check                # 資料庫自檢
-npm run build && npm start   # 正式模式
-```
-
-## 管理員登入
-
-- 後台入口：`/login/?next=/admin/`（或直接開 `/admin/` 會跳轉）
-- 首次建立 DB 時，`admin` 帳號密碼取自 `ADMIN_PASSWORD`；開發模式如未設定，預設是 `dev-admin-change-me`。
-- 登入後到 **用戶 → 編輯自己 → 新密碼** 設定自訂密碼（不用重開 DB）。亦可在該頁新增作者／管理員、改角色、停用帳號。
-- 已有 DB 想改初始密碼：登入後在用戶管理改，或刪除 `data/site.sqlite*` 再以新 `ADMIN_PASSWORD` 重新 seed（會清除本機內容）。
-
-## 後台功能（`/admin/`）
-
-| 路徑 | 功能 |
-| --- | --- |
-| `/admin/` | 內容總覽、遷移狀態、會籍級別 |
-| `/admin/edit/` | 新增／編輯文章或頁面：所見即所得編輯器（可切換 HTML 模式、粗體、標題、引用、清單、連結、圖片）、每 8 秒自動儲存、修訂記錄、標題、slug、路徑、狀態、時間、摘要、SEO、媒體庫圖片選擇器、alt、caption、分類、標籤（可即場新增）、留言開關、會員限定、置頂（sticky） |
-| `/admin/revisions/?id=...` | 文章修訂記錄（包括自動儲存版本），可一鍵還原 |
-| `/admin/taxonomies/` | 分類（名稱、slug、描述、顏色）與標籤管理 |
-| `/admin/media/` | 上載圖片／PDF（上限 10MB）、修改 alt／caption、刪除 |
-| `/admin/comments/` | 留言審批 |
-| `/admin/users/` | 用戶管理、角色、密碼重設 |
-| `/admin/widgets/` | 「熱門帖子」來源（置頂+最新／按 views／最新／手動路徑）、側欄與頁尾數量、標題、標籤雲標題 |
-| `/admin/menus/` | 主選單（Header）與頁尾選單管理 |
-| `/admin/settings/` | 網站標題、描述、首頁 SEO、電郵／Stripe 整合狀態 |
-
-## 熱門帖子
-
-- 預設模式 `sticky` 同 live WordPress 一致：先列置頂（sticky）文章，再用最新文章補足數量（側欄 6 篇、頁尾 5 篇）。在編輯器剔「置頂」即會排最前。
-- `/admin/widgets/` 亦可切換：
-  - `views`：按 `content.views` 由高至低（文章被瀏覽時會自動 +1）
-  - `latest`：按發布時間最新
-  - `manual`：按手動路徑次序
-- 側欄與頁尾共用同一來源，數量分開設定。
-
-## 單篇文章頁
-
-- 同 live 一樣無側欄；依次顯示內文、留言、`You might also like`（同分類最新 3 篇）、`Other stories`（Next／Previous Story，按發布日期前後）。
-- 留言標題為「發佈留言」並附「取消回覆」。
-- 列表分頁為 `Page X of Y` + `Previous`／`Next`。
-- views／read minutes 已按 live 120 篇文章更新（members-only 文章 live 唔顯示 views）。
-
-## 電郵與付款（可選）
-
-在 `.env.local` 設定：
-- 電郵：`RESEND_API_KEY` 或 `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `MAIL_FROM`（可加 `CONTACT_EMAIL`）。設定後密碼重設同聯絡表單會真正寄出。
-- 付款：`STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET`（可加 `STRIPE_CURRENCY`，預設 `hkd`）。設定後會員結帳會建立 Stripe Checkout Session 並跳轉；`/api/webhooks/payment` 會驗證 Stripe 簽名並更新會籍狀態。未設定時沿用舊行為（只建待處理會籍）。
-
-## WordPress 退役
-
-- 所有 `/wp-content/uploads/...` 由 `app/wp-content/uploads/[...path]/route.ts` 提供：先讀本機 `data/uploads/`，沒有就由 `aaronwai.com` 抓一次並寫入 `data/uploads/`（之後唔再依賴 WP）。新上載媒體直接存 `data/uploads/`。
-- 前台模板已改成相對路徑 `/wp-content/uploads/...`，文章內文及 srcset 亦會自動改寫。
-- 直接喺後台寫新文章、上載圖片、指定作者；資料只存本機 SQLite，唔會同步 WP。
-
-## Security
-
-- Security headers（`proxy.ts`）：CSP、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy`、`Permissions-Policy`、COOP；HTTPS 請求（`x-forwarded-proto: https` 或直接 HTTPS）會加 HSTS。
-- HTML 內文同留言用 `sanitize-html` 清洗（iframe 只准 Google Maps／YouTube／Vimeo）；JSON-LD 會 escape `<`、`>`、`&`。
-- Rate limit 存 SQLite（重啟唔會清零）。預設唔信 `X-Forwarded-For`；放喺 reverse proxy 後面時設定 `TRUSTED_PROXY_HOPS`（例如 nginx 一層就 `TRUSTED_PROXY_HOPS=1`）。
-- 失敗登入、rate limit 會寫入 `audit`；15 分鐘內 5 次失敗登入或 3 次 rate limit 會經已設定嘅電郵服務發 alert 去 `CONTACT_EMAIL`／`MAIL_FROM`。後台 `/admin/audit/` 可睇最近 300 筆記錄。
-- 正式環境（`NODE_ENV=production`）如果 admin 仲用緊預設密碼 `dev-admin-change-me`，登入後會被強制帶去 `/change-password/` 改密碼，改完會 revoke 舊 session 並要求重新登入。
-- 上載檔案會檢查 magic bytes（JPG/PNG/GIF/WebP/AVIF/PDF），唔符會拒絕；PDF 用 `Content-Disposition: attachment` 下載。
-
-## Backup
-
-```bash
-npm run backup        # 建立 backups/backup-<timestamp>/：site.sqlite (VACUUM INTO) + uploads + manifest.json
-BACKUP_KEEP=14 npm run backup
-```
-
-建議每日 cron（例如 `0 3 * * * cd /path/to/aaronwai && npm run backup`），再將 `backups/` 同步去另一個位置（rsync／S3）。還原：停 app → 用 backup 入面嘅 `site.sqlite` 覆蓋 `data/site.sqlite`，`uploads/` 覆蓋 `data/uploads/` → 重開 app。`.env.local` 唔會入 backup，請另外安全保存。`backups/` 已 gitignore。
+  # Aaron 世界
+  
+  使用 **Next.js、React、TypeScript 及 SQLite** 重建的繁體中文內容網站，將 WordPress 匯出資料轉為本地內容庫，並提供文章、媒體、留言及使用者管理後台。
+  
+  本專案展示 WordPress → Next.js 的內容遷移、舊 URL 相容，以及將前台與管理功能整合於同一個全端應用的做法。
+  
+  ## 功能
+  
+  ### 公開網站
+  
+  - 文章列表、特色文章輪播、搜尋、分類、標籤、作者及月份彙整。
+  - 文章內文、相關文章、前後篇導覽及留言。
+  - 會員限定內容及會員結帳流程。
+  - SEO metadata、sitemaps、RSS 及 robots.txt。
+  - 保留 `/wp-content/uploads/...` 媒體路徑，支援本地檔案及舊站媒體快取。
+  
+  ### 管理後台
+  
+  - 文章及頁面編輯器：視覺／HTML 模式、自動儲存、修訂及還原。
+  - 分類、標籤、特色圖片、SEO 欄位、置頂及會員限定設定。
+  - 媒體上傳、alt／caption 編輯及留言審批。
+  - 使用者、角色、密碼、選單、側欄 widgets 及網站設定管理。
+  - 遷移狀態、會員級別及 audit 紀錄。
+  
+  ### 可選整合
+  
+  - **Resend 或 SMTP**：寄送密碼重設及聯絡表單通知。
+  - **Stripe Checkout**：會員方案付款與 webhook 狀態更新。
+  - **本地備份**：SQLite、uploads 及備份 manifest。
+  
+  ## 技術架構
+  
+  | 部分 | 技術 |
+  |---|---|
+  | Frontend / Backend | Next.js 16 App Router、Server Actions、Route Handlers |
+  | UI | React 19、TypeScript、CSS |
+  | 資料庫 | SQLite，使用 Node.js `node:sqlite` |
+  | 檔案儲存 | 本地 `data/uploads/` |
+  | HTML 清洗 | sanitize-html |
+  | Email | Resend HTTP API 或 Nodemailer SMTP |
+  | Payments | Stripe Checkout 及 webhook |
+  
+  確切依賴版本以 `package-lock.json` 為準。
+  
+  ## 本地啟動
+  
+  ### 環境需求
+  
+  - Node.js 24，或經本專案驗證且支援 `node:sqlite` 的相容版本。
+  - npm。
+  - 可寫入的本地檔案系統。
+  
+  ### 安裝與設定
+  
+  ```bash
+  git clone https://github.com/OscarLoOscar/aaronwai.git
+  cd aaronwai
+  npm ci
+  cp .env.example .env.local
+  ```
+  
+  啟動前，編輯 `.env.local`：
+  
+  ```dotenv
+  ADMIN_PASSWORD=replace-with-your-own-strong-password
+  ADMIN_EMAIL=admin@example.com
+  NEXT_PUBLIC_SITE_URL=http://localhost:3000
+  ```
+  
+  ```bash
+  npm run dev
+  ```
+  
+  開啟 [http://localhost:3000](http://localhost:3000)。管理入口為 `/admin/`；登入頁為 `/login/?next=/admin/`。
+  
+  首次建立資料庫時，程式會從 `data/export/*.json` 匯入資料至 `data/site.sqlite`，並以 `ADMIN_PASSWORD` 設定本地 `admin` 帳戶。已有初始化紀錄的資料庫不會被匯出快照重新覆蓋。
+  
+  `ADMIN_PASSWORD` 只影響首次初始化。已有資料庫要改密碼，請使用後台使用者管理；單純更改環境變數不會重設現有帳戶。匯出快照不包含原 WordPress 使用者密碼，因此不能假設原站帳密可直接登入。
+  
+  ## 常用指令
+  
+  | 指令 | 用途 |
+  |---|---|
+  | `npm run dev` | 啟動開發伺服器 |
+  | `npm run build` | 建立 production build |
+  | `npm start` | 啟動已建立的 production build |
+  | `npm run check` | 執行資料庫及 seed 基準自檢 |
+  | `npm run backup` | 備份資料庫及 uploads |
+  
+  直接執行 Node.js 自檢／備份腳本時，如需載入 `.env.local`，可使用：
+  
+  ```bash
+  node --env-file=.env.local lib/db.mjs
+  node --env-file=.env.local scripts/backup.mjs
+  ```
+  
+  `npm run check` 包含對匯出快照的固定斷言，例如 120 篇文章、24 個頁面及特定排序。新增或修改內容後，這類斷言可能失敗；它不是完整 Unit、Integration 或 E2E 測試套件。自檢亦可能在尚未初始化時建立本地資料庫。
+  
+  ## 環境變數
+  
+  完整清單見 [`.env.example`](.env.example)。所有值均應在本地或部署環境設定。
+  
+  | 變數 | 用途 |
+  |---|---|
+  | `ADMIN_PASSWORD` | 首次初始化本地管理員密碼 |
+  | `ADMIN_EMAIL` | 首次初始化本地管理員 Email |
+  | `NEXT_PUBLIC_SITE_URL` | 公開網站 base URL，用於 metadata、sitemap 及通知連結等 |
+  | `RESEND_API_KEY` | 啟用 Resend Email |
+  | `SMTP_HOST`、`SMTP_PORT`、`SMTP_SECURE` | SMTP 連線設定 |
+  | `SMTP_USER`、`SMTP_PASS` | SMTP 認證設定 |
+  | `MAIL_FROM`、`CONTACT_EMAIL` | 寄件者及聯絡通知收件設定 |
+  | `STRIPE_SECRET_KEY`、`STRIPE_WEBHOOK_SECRET` | Stripe Checkout 與 webhook 設定 |
+  | `STRIPE_CURRENCY` | 付款幣別，預設 `hkd` |
+  | `PAYMENT_WEBHOOK_SECRET` | 手動付款 webhook 路徑的驗簽設定 |
+  | `TRUSTED_PROXY_HOPS` | 可信 reverse proxy 層數，預設 `0` |
+  | `BACKUP_KEEP` | 保留的本地備份數量，預設 `7` |
+  | `BACKUP_DIR` | 備份目錄，預設 `backups/` |
+  
+  Email 及付款整合需要自行提供服務設定。未設定 Stripe 時，結帳只建立待處理的本地會員紀錄，不會完成真實扣款。現有 Stripe Checkout 使用單次付款模式，不應描述為已完成自動續訂系統。
+  
+  ## 目錄結構
+  
+  ```text
+  app/
+  ├── (public)/          # 公開頁面與 catch-all 路由
+  ├── admin/             # 管理介面
+  ├── api/               # 自動儲存及付款 webhook
+  ├── wp-content/        # 舊媒體 URL 相容路由
+  └── ...                # sitemaps、RSS、robots 等
+  components/            # 共用 UI、編輯器、slider、圖片選擇器
+  lib/                   # 資料庫、認證、Server Actions、Email、Stripe
+  scripts/               # 備份工具
+  data/
+  ├── export/            # WordPress REST 匯出快照
+  ├── site.sqlite        # 執行時建立的本地資料庫
+  └── uploads/           # 上傳媒體及舊站媒體快取
+  ```
+  
+  ## 部署與資料保存
+  
+  ```bash
+  npm run build
+  npm start
+  ```
+  
+  使用支援 Node.js、持久本地磁碟及 SQLite 的部署環境。`data/site.sqlite`、其 WAL 相關檔案及 `data/uploads/` 必須保留，不能在 redeploy 時被清除。現有本地儲存架構不適合直接部署到無持久磁碟的執行環境；多 instance 部署亦需另行設計資料庫及媒體共享策略。
+  
+  正式環境需設定管理員密碼、正確公開 URL、HTTPS，以及符合實際 reverse proxy 的設定。使用 Email 或 Stripe 時，另設定寄件服務、公開 webhook URL及對應金鑰；付款 endpoint 為 `/api/webhooks/payment`。
+  
+  ### 舊站媒體依賴
+  
+  媒體路由先讀 `data/uploads/`；找不到時，會向 `https://aaronwai.com/wp-content/uploads/...` 抓取並嘗試快取。因此，本地資料庫已獨立並不代表所有圖片已完成搬遷。
+  
+  切換原域名或關閉舊 WordPress 前，先補齊媒體並驗證引用。若新站本身部署在 `aaronwai.com`，現有 fallback 可能再次指向同一個 Next.js 路由；應先備齊檔案，或調整程式使用獨立的 legacy origin。
+  
+  ## 備份與還原
+  
+  ```bash
+  npm run backup
+  ```
+  
+  備份目錄包含：
+  
+  ```text
+  backups/backup-<timestamp>/
+  ├── site.sqlite
+  ├── uploads/            # 原站有本地媒體時
+  └── manifest.json
+  ```
+  
+  程式使用 SQLite `VACUUM INTO` 建立資料庫副本，再複製 uploads；資料庫與檔案不是跨資源原子快照，如需嚴格一致備份，應在備份期間暫停寫入。超出 `BACKUP_KEEP` 的舊備份會自動移除，另安排異地保存。
+  
+  還原時停止應用程式，保留現況副本，再以備份資料庫及 uploads 還原。應同步處理舊 SQLite WAL／SHM 狀態，避免混用不同時間的檔案。`.env.local` 不包含在備份內，需另外安全保存。
+  
+  ## 驗證狀態
+  
+  Repository 提供資料庫自檢，但目前未配置 `test` script，亦未包含獨立 Unit／Integration／E2E 測試目錄或 GitHub Actions workflow。Build、自檢與完整功能驗收應分別記錄，不能以其中一項通過代表所有功能已驗證。
+  
+  ## 貢獻
+  
+  歡迎透過 [Issues](https://github.com/OscarLoOscar/aaronwai/issues) 回報問題，或提交聚焦單一改動的 Pull Request。
+  
+  回報時請提供重現步驟、預期／實際結果，以及 Node.js 版本。PR 請說明改動原因及實際執行的檢查；涉及資料或媒體時，補充相容性及遷移影響。
+  
+  請使用合成資料及 placeholder 分享重現案例，避免提交登入憑證、資料庫、備份或私人表單內容。
+  
+  ## 授權與內容來源
+  
+  本 repository 目前未附 `LICENSE`。程式碼、文章、品牌、圖片及其他第三方資產的使用權需分別確認；公開可見不代表已授予再利用授權。依賴套件按各自 license 使用。
