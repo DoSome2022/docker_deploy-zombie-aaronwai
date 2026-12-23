@@ -6,13 +6,7 @@ const nextConfig: NextConfig = {
   experimental: {
     serverActions: { bodySizeLimit: "10mb" },
   },
-  webpack: (config, { isServer }) => {
-    if (isServer) {
-      config.externals = config.externals || [];
-      if (Array.isArray(config.externals)) config.externals.push("node:sqlite");
-    }
-    return config;
-  },
+  turbopack: {},
 };
 
 export default nextConfig;

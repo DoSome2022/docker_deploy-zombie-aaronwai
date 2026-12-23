@@ -13,6 +13,8 @@ import {
   deleteTaxonomy,
   deleteUser,
   getPlanById,
+  checkRateLimit,
+  countRecentAudit,
   login,
   openSession,
   requestReset,
@@ -29,6 +31,7 @@ import {
   saveWidgetSettings,
   setCommentStatus,
   setMembershipProviderRef,
+  setUserPassword,
   updateMedia,
   updateProfile,
 } from "./db.mjs";
@@ -37,21 +40,34 @@ import { currentUser, sessionToken } from "./auth";
 import { mailConfigured, sendMail, siteUrl } from "./mail";
 import { createStripeCheckout, stripeConfigured } from "./stripe";
 
-const hits = new Map<string, number[]>();
-
-// ponytail: in-memory rate limit, ceiling is one Node process; upgrade path is a shared store.
 function limited(key: string, max: number, windowMs: number) {
-  const now = Date.now();
-  const recent = (hits.get(key) || []).filter((stamp) => now - stamp < windowMs);
-  if (recent.length >= max) return true;
-  recent.push(now);
-  hits.set(key, recent);
-  return false;
+  return checkRateLimit(key, max, windowMs);
 }
 
 async function ip() {
   const h = await headers();
-  return h.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  const trusted = Math.max(0, Number(process.env.TRUSTED_PROXY_HOPS || 0));
+  if (trusted > 0) {
+    const xff = h.get("x-forwarded-for");
+    if (xff) {
+      const parts = xff.split(",").map((part) => part.trim()).filter(Boolean);
+      if (parts.length) return parts[Math.max(0, parts.length - trusted)] || "unknown";
+    }
+    const real = h.get("x-real-ip")?.trim();
+    if (real) return real;
+  }
+  return "direct";
+}
+
+async function securityAlert(subject: string, text: string) {
+  if (!mailConfigured()) return;
+  const to = process.env.CONTACT_EMAIL || process.env.MAIL_FROM || "";
+  if (!to) return;
+  try {
+    await sendMail({ to, subject: `[Security] ${subject}`, text });
+  } catch {
+    /* alert failure must not break the request */
+  }
 }
 
 function cookie(token: string, remember = false) {
@@ -68,12 +84,24 @@ function cookie(token: string, remember = false) {
 
 export async function loginAction(formData: FormData) {
   const next = safeNext(String(formData.get("next") || "/"));
+  const clientIp = await ip();
   const fail = `/login/?error=credentials&next=${encodeURIComponent(next)}`;
-  if (await limited(`login:${await ip()}`, 8, 10 * 60 * 1000)) {
+  if (limited(`login:${clientIp}`, 8, 10 * 60 * 1000)) {
+    audit(null, "auth.login_rate_limited", clientIp);
+    const blocked = countRecentAudit("auth.login_rate_limited", 15);
+    if (blocked >= 3) await securityAlert("Login rate limit triggered", `IP: ${clientIp}\nBlocked attempts (15 min): ${blocked}`);
     redirect(`/login/?error=rate&next=${encodeURIComponent(next)}`);
   }
-  const user = login(String(formData.get("log") || ""), String(formData.get("pwd") || ""));
-  if (!user) redirect(fail);
+  const identifier = String(formData.get("log") || "").trim();
+  const user = login(identifier, String(formData.get("pwd") || ""));
+  if (!user) {
+    audit(null, "auth.login_failed", `${identifier.slice(0, 80)}@${clientIp}`);
+    const fails = countRecentAudit("auth.login_failed", 15);
+    if (fails >= 5 && fails % 5 === 0) {
+      await securityAlert("Multiple failed logins", `${fails} failed login attempts in 15 minutes.\nIP: ${clientIp}\nLast identifier: ${identifier.slice(0, 80)}`);
+    }
+    redirect(fail);
+  }
   const token = openSession(user.id);
   const jar = await cookies();
   jar.set(cookie(token, String(formData.get("rememberme") || "") === "forever"));
@@ -484,4 +512,21 @@ export async function saveSiteSettingsAction(formData: FormData) {
   });
   revalidatePath("/", "layout");
   redirect("/admin/settings/?saved=1");
+}
+
+
+export async function forcePasswordChangeAction(formData: FormData) {
+  const user = await requireAdmin();
+  const password = String(formData.get("password") || "");
+  const again = String(formData.get("again") || "");
+  if (password.length < 8 || password !== again) {
+    redirect(`/change-password/?error=${encodeURIComponent("密碼至少 8 個字，而且兩次要相同。")}`);
+  }
+  try {
+    setUserPassword(user.id, password);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "error";
+    redirect(`/change-password/?error=${encodeURIComponent(message)}`);
+  }
+  redirect("/login/?changed=1&next=/admin/");
 }

@@ -1,6 +1,7 @@
 import { logoutAction } from "@/lib/actions";
 import { gallery, getFooterMenu, getNavMenu, listCategories, listMonths, popularPosts, widgetSettings } from "@/lib/db.mjs";
-import { assetUrl, formatDate, monthLabel, sanitizeHtml } from "@/lib/html.mjs";
+import { assetUrl, formatDate, monthLabel } from "@/lib/html.mjs";
+import { sanitizeHtml } from "@/lib/sanitize.mjs";
 import { SubmitButton } from "./submit";
 
 type Term = { name: string; slug: string; color: string };

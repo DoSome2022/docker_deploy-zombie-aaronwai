@@ -36,7 +36,8 @@ import {
   sliderPosts,
   stickyTimelinePosts,
 } from "@/lib/db.mjs";
-import { encodeCanonicalPath, formatDate, sanitizeHtml, siteBase, stripTags } from "@/lib/html.mjs";
+import { encodeCanonicalPath, formatDate, siteBase, stripTags } from "@/lib/html.mjs";
+import { sanitizeHtml } from "@/lib/sanitize.mjs";
 import { stripeConfigured } from "@/lib/stripe";
 import { buildPageJsonLd } from "@/lib/schema.mjs";
 
@@ -92,7 +93,8 @@ function isPublic(content: { status: string; publishedLocal?: string | null }) {
 }
 
 function JsonLd({ data }: { data: unknown }) {
-  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }} />;
+  const json = JSON.stringify(data).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
+  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: json }} />;
 }
 
 function canonicalUrl(pathname: string) {
@@ -478,7 +480,7 @@ function Login({ sp }: { sp: Query }) {
   return (
     <Frame sidebar={false}>
       <h1>Log In</h1>
-      {one(sp.reset) === "1" ? <p className="ok">密碼已更新，請登入。</p> : null}
+      {one(sp.reset) === "1" || one(sp.changed) === "1" ? <p className="ok">密碼已更新，請重新登入。</p> : null}
       {error === "credentials" ? <p className="error">帳號或密碼不正確。</p> : null}
       {error === "rate" ? <p className="error">太頻密，請稍後再試。</p> : null}
       <form action={loginAction}>

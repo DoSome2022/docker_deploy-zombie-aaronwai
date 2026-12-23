@@ -61,3 +61,21 @@ npm run build && npm start   # 正式模式
 - 所有 `/wp-content/uploads/...` 由 `app/wp-content/uploads/[...path]/route.ts` 提供：先讀本機 `data/uploads/`，沒有就由 `aaronwai.com` 抓一次並寫入 `data/uploads/`（之後唔再依賴 WP）。新上載媒體直接存 `data/uploads/`。
 - 前台模板已改成相對路徑 `/wp-content/uploads/...`，文章內文及 srcset 亦會自動改寫。
 - 直接喺後台寫新文章、上載圖片、指定作者；資料只存本機 SQLite，唔會同步 WP。
+
+## Security
+
+- Security headers（`proxy.ts`）：CSP、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy`、`Permissions-Policy`、COOP；HTTPS 請求（`x-forwarded-proto: https` 或直接 HTTPS）會加 HSTS。
+- HTML 內文同留言用 `sanitize-html` 清洗（iframe 只准 Google Maps／YouTube／Vimeo）；JSON-LD 會 escape `<`、`>`、`&`。
+- Rate limit 存 SQLite（重啟唔會清零）。預設唔信 `X-Forwarded-For`；放喺 reverse proxy 後面時設定 `TRUSTED_PROXY_HOPS`（例如 nginx 一層就 `TRUSTED_PROXY_HOPS=1`）。
+- 失敗登入、rate limit 會寫入 `audit`；15 分鐘內 5 次失敗登入或 3 次 rate limit 會經已設定嘅電郵服務發 alert 去 `CONTACT_EMAIL`／`MAIL_FROM`。後台 `/admin/audit/` 可睇最近 300 筆記錄。
+- 正式環境（`NODE_ENV=production`）如果 admin 仲用緊預設密碼 `dev-admin-change-me`，登入後會被強制帶去 `/change-password/` 改密碼，改完會 revoke 舊 session 並要求重新登入。
+- 上載檔案會檢查 magic bytes（JPG/PNG/GIF/WebP/AVIF/PDF），唔符會拒絕；PDF 用 `Content-Disposition: attachment` 下載。
+
+## Backup
+
+```bash
+npm run backup        # 建立 backups/backup-<timestamp>/：site.sqlite (VACUUM INTO) + uploads + manifest.json
+BACKUP_KEEP=14 npm run backup
+```
+
+建議每日 cron（例如 `0 3 * * * cd /path/to/aaronwai && npm run backup`），再將 `backups/` 同步去另一個位置（rsync／S3）。還原：停 app → 用 backup 入面嘅 `site.sqlite` 覆蓋 `data/site.sqlite`，`uploads/` 覆蓋 `data/uploads/` → 重開 app。`.env.local` 唔會入 backup，請另外安全保存。`backups/` 已 gitignore。

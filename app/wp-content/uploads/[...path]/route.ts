@@ -58,11 +58,14 @@ export async function GET(_request: Request, context: { params: Promise<{ path: 
     }
   }
 
-  return new Response(bytes as unknown as BodyInit, {
-    headers: {
-      "Content-Type": type,
-      "Content-Length": String(bytes.byteLength),
-      "Cache-Control": "public, max-age=31536000, immutable",
-    },
-  });
+  const headers: Record<string, string> = {
+    "Content-Type": type,
+    "Content-Length": String(bytes.byteLength),
+    "Cache-Control": "public, max-age=31536000, immutable",
+    "X-Content-Type-Options": "nosniff",
+  };
+  if (rel.toLowerCase().endsWith(".pdf") || type === "application/pdf") {
+    headers["Content-Disposition"] = `attachment; filename="${path.basename(rel).replace(/["\\r\\n]/g, "")}"`;
+  }
+  return new Response(bytes as unknown as BodyInit, { headers });
 }

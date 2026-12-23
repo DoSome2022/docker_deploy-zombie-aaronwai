@@ -6,19 +6,22 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "check": "node lib/db.mjs"
+    "check": "node lib/db.mjs",
+    "backup": "node scripts/backup.mjs"
   },
   "dependencies": {
-    "next": "^15.5.6",
+    "next": "^16.5.3",
     "nodemailer": "^10.6.10",
     "react": "^19.1.1",
-    "react-dom": "^19.1.1"
+    "react-dom": "^19.1.1",
+    "sanitize-html": "^2.19.0"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
     "@types/nodemailer": "^8.0.2",
     "@types/react": "^19.1.12",
     "@types/react-dom": "^19.1.9",
+    "@types/sanitize-html": "^2.16.2",
     "typescript": "^5.9.2"
   }
 }
