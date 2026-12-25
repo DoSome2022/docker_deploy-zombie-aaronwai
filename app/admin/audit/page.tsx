@@ -3,7 +3,7 @@ import { listAudit } from "@/lib/db.mjs";
 export const dynamic = "force-dynamic";
 
 export default async function AuditPage() {
-  const rows = listAudit(300) as { id: string; action: string; target: string | null; created_at: string; actor: string }[];
+  const rows = (await listAudit(300)) as { id: string; action: string; target: string | null; created_at: string; actor: string }[];
   return (
     <>
       <h1>審計記錄</h1>

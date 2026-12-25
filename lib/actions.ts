@@ -39,9 +39,30 @@ import { safeNext } from "./html.mjs";
 import { currentUser, sessionToken } from "./auth";
 import { mailConfigured, sendMail, siteUrl } from "./mail";
 import { createStripeCheckout, stripeConfigured } from "./stripe";
+import { fixedWindowLimit, hashToken } from "./redis";
 
-function limited(key: string, max: number, windowMs: number) {
-  return checkRateLimit(key, max, windowMs);
+const RATE_LIMITS = {
+  login: { ip: 8, global: 80, windowSeconds: 600 },
+  reset: { ip: 5, global: 50, windowSeconds: 600 },
+  comment: { ip: 6, global: 120, windowSeconds: 600 },
+  contact: { ip: 5, global: 60, windowSeconds: 600 },
+} as const;
+
+type RateScope = keyof typeof RATE_LIMITS;
+
+// Redis 優先（原子 Lua）；Redis 不可用時降級 SQLite checkRateLimit
+async function limited(scope: RateScope, ipValue: string): Promise<boolean> {
+  const rule = RATE_LIMITS[scope];
+  const result = await fixedWindowLimit({
+    ipKey: `aw:rl:${scope}:ip:${hashToken(ipValue)}`,
+    globalKey: `aw:rl:${scope}:global`,
+    ipLimit: rule.ip,
+    ipWindowSeconds: rule.windowSeconds,
+    globalLimit: rule.global,
+    globalWindowSeconds: rule.windowSeconds,
+  });
+  if (result) return !result.allowed;
+  return await checkRateLimit(`${scope}:${ipValue}`, rule.ip, rule.windowSeconds * 1000);
 }
 
 async function ip() {
@@ -86,32 +107,32 @@ export async function loginAction(formData: FormData) {
   const next = safeNext(String(formData.get("next") || "/"));
   const clientIp = await ip();
   const fail = `/login/?error=credentials&next=${encodeURIComponent(next)}`;
-  if (limited(`login:${clientIp}`, 8, 10 * 60 * 1000)) {
-    audit(null, "auth.login_rate_limited", clientIp);
-    const blocked = countRecentAudit("auth.login_rate_limited", 15);
+  if (await limited("login", clientIp)) {
+    await audit(null, "auth.login_rate_limited", clientIp);
+    const blocked = await countRecentAudit("auth.login_rate_limited", 15);
     if (blocked >= 3) await securityAlert("Login rate limit triggered", `IP: ${clientIp}\nBlocked attempts (15 min): ${blocked}`);
     redirect(`/login/?error=rate&next=${encodeURIComponent(next)}`);
   }
   const identifier = String(formData.get("log") || "").trim();
-  const user = login(identifier, String(formData.get("pwd") || ""));
+  const user = await login(identifier, String(formData.get("pwd") || ""));
   if (!user) {
-    audit(null, "auth.login_failed", `${identifier.slice(0, 80)}@${clientIp}`);
-    const fails = countRecentAudit("auth.login_failed", 15);
+    await audit(null, "auth.login_failed", `${identifier.slice(0, 80)}@${clientIp}`);
+    const fails = await countRecentAudit("auth.login_failed", 15);
     if (fails >= 5 && fails % 5 === 0) {
       await securityAlert("Multiple failed logins", `${fails} failed login attempts in 15 minutes.\nIP: ${clientIp}\nLast identifier: ${identifier.slice(0, 80)}`);
     }
     redirect(fail);
   }
-  const token = openSession(user.id);
+  const token = await openSession(user.id);
   const jar = await cookies();
   jar.set(cookie(token, String(formData.get("rememberme") || "") === "forever"));
-  audit(user.id, "auth.login", user.slug);
+  await audit(user.id, "auth.login", user.slug);
   redirect(next);
 }
 
 export async function logoutAction() {
   const token = await sessionToken();
-  revokeToken(token);
+  await revokeToken(token);
   const jar = await cookies();
   jar.delete("aw_session");
   redirect("/");
@@ -119,8 +140,8 @@ export async function logoutAction() {
 
 export async function resetRequestAction(formData: FormData) {
   const ident = String(formData.get("log") || "");
-  if (await limited(`reset:${await ip()}`, 5, 10 * 60 * 1000)) redirect("/login/?action=reset_pass&error=rate");
-  const reset = requestReset(ident);
+  if (await limited("reset", await ip())) redirect("/login/?action=reset_pass&error=rate");
+  const reset = await requestReset(ident);
   let mailed = false;
   if (reset?.email && mailConfigured()) {
     try {
@@ -150,7 +171,7 @@ export async function resetPasswordAction(formData: FormData) {
 export async function commentAction(formData: FormData) {
   const path = safeNext(String(formData.get("path") || "/"));
   if (String(formData.get("hp_field") || "")) redirect(`${path}#show-comments`);
-  if (await limited(`comment:${await ip()}`, 6, 10 * 60 * 1000)) redirect(`${path}?comment=rate#show-comments`);
+  if (await limited("comment", await ip())) redirect(`${path}?comment=rate#show-comments`);
   const user = await currentUser();
   const email = String(formData.get("email") || user?.email || "");
   const name = String(formData.get("author") || user?.display_name || "");
@@ -158,7 +179,7 @@ export async function commentAction(formData: FormData) {
     redirect(`${path}?comment=invalid#show-comments`);
   }
   try {
-    addComment({
+    await addComment({
       contentId: String(formData.get("contentId") || ""),
       parentId: null,
       userId: user?.id || null,
@@ -176,7 +197,7 @@ export async function commentAction(formData: FormData) {
 
 export async function contactAction(formData: FormData) {
   if (String(formData.get("website") || "")) redirect("/contact/?sent=1");
-  if (await limited(`contact:${await ip()}`, 5, 10 * 60 * 1000)) redirect("/contact/?error=rate");
+  if (await limited("contact", await ip())) redirect("/contact/?error=rate");
   const name = String(formData.get("your-name") || "").trim();
   const email = String(formData.get("your-email") || "").trim();
   const subject = String(formData.get("your-subject") || "").trim();
@@ -184,7 +205,7 @@ export async function contactAction(formData: FormData) {
   if (!name || !subject || message.length < 2) redirect("/contact/?error=invalid");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) redirect("/contact/?error=email");
   const dedupe = `${email}:${subject}:${message}`.slice(0, 300);
-  addSubmission("contact", { name, email, subject, message }, dedupe);
+  await addSubmission("contact", { name, email, subject, message }, dedupe);
   let mailed = false;
   if (mailConfigured()) {
     const to = process.env.CONTACT_EMAIL || process.env.MAIL_FROM || "";
@@ -206,7 +227,7 @@ export async function profileAction(formData: FormData) {
   const user = await currentUser();
   if (!user) redirect("/login/?next=/會員會籍戶口/your-profile/");
   try {
-    updateProfile(user.id, String(formData.get("display_name") || ""));
+    await updateProfile(user.id, String(formData.get("display_name") || ""));
   } catch (error) {
     const message = error instanceof Error ? error.message : "error";
     redirect(`/會員會籍戶口/your-profile/?error=${encodeURIComponent(message)}`);
@@ -220,9 +241,9 @@ export async function checkoutAction(formData: FormData) {
   if (!user) redirect(`/login/?next=${encodeURIComponent("/會員會籍戶口/會員會籍結帳/")}`);
   let externalUrl = "";
   try {
-    const plan = getPlanById(planId);
+    const plan = await getPlanById(planId);
     if (!plan) throw new Error("沒有這個會籍");
-    const membershipId = checkoutMembership(user.id, planId);
+    const membershipId = await checkoutMembership(user.id, planId);
     const price = typeof plan.rules?.price === "number" ? plan.rules.price : null;
     if (stripeConfigured() && price && price > 0) {
       const session = await createStripeCheckout({
@@ -233,7 +254,7 @@ export async function checkoutAction(formData: FormData) {
         successUrl: `${siteUrl()}/會員會籍戶口/確認會員會籍/?status=success`,
         cancelUrl: `${siteUrl()}/會員會籍戶口/會員會籍結帳/?canceled=1`,
       });
-      setMembershipProviderRef(membershipId, session.id);
+      await setMembershipProviderRef(membershipId, session.id);
       externalUrl = session.url;
     }
   } catch (error) {
@@ -248,7 +269,7 @@ export async function cancelAction(formData: FormData) {
   const user = await currentUser();
   if (!user) redirect("/login/?next=/會員會籍戶口/會員會籍取消/");
   try {
-    cancelMembership(user.id, String(formData.get("membership") || ""));
+    await cancelMembership(user.id, String(formData.get("membership") || ""));
   } catch (error) {
     const message = error instanceof Error ? error.message : "error";
     redirect(`/會員會籍戶口/會員會籍取消/?error=${encodeURIComponent(message)}`);
@@ -273,7 +294,7 @@ export async function saveContentAction(formData: FormData) {
   const id = String(formData.get("id") || "");
   let saved = "";
   try {
-    saved = saveContent(
+    saved = await saveContent(
       {
         id: id || null,
         type: String(formData.get("type") || "post"),
@@ -309,7 +330,7 @@ export async function saveContentAction(formData: FormData) {
 export async function saveWidgetsAction(formData: FormData) {
   const user = await requireAdmin();
   try {
-    saveWidgetSettings(user.id, {
+    await saveWidgetSettings(user.id, {
       mode: String(formData.get("mode") || "manual"),
       count: formData.get("count"),
       footerCount: formData.get("footerCount"),
@@ -333,7 +354,7 @@ export async function saveTaxonomyAction(formData: FormData) {
   const id = String(formData.get("id") || "");
   const kind = String(formData.get("kind") || "category");
   try {
-    saveTaxonomy(user.id, {
+    await saveTaxonomy(user.id, {
       id: id || null,
       kind,
       name: String(formData.get("name") || ""),
@@ -353,7 +374,7 @@ export async function deleteTaxonomyAction(formData: FormData) {
   const user = await requireAdmin();
   const kind = String(formData.get("kind") || "category");
   try {
-    deleteTaxonomy(user.id, String(formData.get("id") || ""));
+    await deleteTaxonomy(user.id, String(formData.get("id") || ""));
   } catch (error) {
     const message = error instanceof Error ? error.message : "error";
     redirect(`/admin/taxonomies/?error=${encodeURIComponent(message)}#${kind}`);
@@ -368,7 +389,7 @@ export async function uploadMediaAction(formData: FormData) {
     const file = formData.get("file");
     if (!(file instanceof File) || !file.size) throw new Error("請選擇檔案");
     const data = Buffer.from(await file.arrayBuffer());
-    saveUploadedMedia(user.id, {
+    await saveUploadedMedia(user.id, {
       originalName: file.name,
       mimeType: file.type || "",
       data,
@@ -387,7 +408,7 @@ export async function updateMediaAction(formData: FormData) {
   const user = await requireAdmin();
   const id = String(formData.get("id") || "");
   try {
-    updateMedia(user.id, id, {
+    await updateMedia(user.id, id, {
       alt: String(formData.get("alt") || ""),
       caption: String(formData.get("caption") || ""),
     });
@@ -401,7 +422,7 @@ export async function updateMediaAction(formData: FormData) {
 export async function deleteMediaAction(formData: FormData) {
   const user = await requireAdmin();
   try {
-    deleteMedia(user.id, String(formData.get("id") || ""));
+    await deleteMedia(user.id, String(formData.get("id") || ""));
   } catch (error) {
     const message = error instanceof Error ? error.message : "error";
     redirect(`/admin/media/?error=${encodeURIComponent(message)}`);
@@ -418,7 +439,7 @@ export async function saveUserAction(formData: FormData) {
     if (id === user.id && (targetRole !== "admin" || targetStatus !== "active")) {
       throw new Error("不能移除或停用自己的管理員帳戶");
     }
-    saveUser(user.id, {
+    await saveUser(user.id, {
       id: id || null,
       displayName: String(formData.get("displayName") || ""),
       slug: String(formData.get("slug") || ""),
@@ -441,7 +462,7 @@ export async function saveUserAction(formData: FormData) {
 export async function deleteUserAction(formData: FormData) {
   const user = await requireAdmin();
   try {
-    deleteUser(user.id, String(formData.get("id") || ""));
+    await deleteUser(user.id, String(formData.get("id") || ""));
   } catch (error) {
     const message = error instanceof Error ? error.message : "error";
     redirect(`/admin/users/?error=${encodeURIComponent(message)}`);
@@ -452,7 +473,7 @@ export async function deleteUserAction(formData: FormData) {
 export async function moderateAction(formData: FormData) {
   const user = await requireAdmin();
   try {
-    setCommentStatus(String(formData.get("id") || ""), String(formData.get("status") || ""), user.id);
+    await setCommentStatus(String(formData.get("id") || ""), String(formData.get("status") || ""), user.id);
   } catch (error) {
     const message = error instanceof Error ? error.message : "error";
     redirect(`/admin/comments/?error=${encodeURIComponent(message)}`);
@@ -463,7 +484,7 @@ export async function moderateAction(formData: FormData) {
 
 export async function savePlanAction(formData: FormData) {
   const user = await requireAdmin();
-  savePlan(user.id, {
+  await savePlan(user.id, {
     id: String(formData.get("id") || ""),
     name: String(formData.get("name") || ""),
     price: String(formData.get("price") || ""),
@@ -478,7 +499,7 @@ export async function restoreRevisionAction(formData: FormData) {
   const contentId = String(formData.get("contentId") || "");
   let restoredId = "";
   try {
-    restoredId = restoreRevision(user.id, revisionId);
+    restoredId = await restoreRevision(user.id, revisionId);
   } catch (error) {
     const message = error instanceof Error ? error.message : "error";
     redirect(`/admin/revisions/?id=${contentId}&error=${encodeURIComponent(message)}`);
@@ -490,7 +511,7 @@ export async function restoreRevisionAction(formData: FormData) {
 export async function saveMenusAction(formData: FormData) {
   const user = await requireAdmin();
   try {
-    saveMenus(user.id, {
+    await saveMenus(user.id, {
       navText: String(formData.get("navMenu") || ""),
       footerText: String(formData.get("footerMenu") || ""),
     });
@@ -504,7 +525,7 @@ export async function saveMenusAction(formData: FormData) {
 
 export async function saveSiteSettingsAction(formData: FormData) {
   const user = await requireAdmin();
-  saveSiteSettings(user.id, {
+  await saveSiteSettings(user.id, {
     siteTitle: String(formData.get("siteTitle") || ""),
     siteDescription: String(formData.get("siteDescription") || ""),
     homeMetaTitle: String(formData.get("homeMetaTitle") || ""),
@@ -523,7 +544,7 @@ export async function forcePasswordChangeAction(formData: FormData) {
     redirect(`/change-password/?error=${encodeURIComponent("密碼至少 8 個字，而且兩次要相同。")}`);
   }
   try {
-    setUserPassword(user.id, password);
+    await setUserPassword(user.id, password);
   } catch (error) {
     const message = error instanceof Error ? error.message : "error";
     redirect(`/change-password/?error=${encodeURIComponent(message)}`);

@@ -57,9 +57,9 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const saved = sp.saved === "1";
   const deleted = sp.deleted === "1";
   const me = await currentUser();
-  const users = listAdminUsers() as UserRow[];
+  const users = (await listAdminUsers()) as UserRow[];
   const editId = id && id !== "new" ? id : "";
-  const editing = editId ? getUserById(editId) : null;
+  const editing = editId ? await getUserById(editId) : null;
   return (
     <>
       <h1>用戶</h1>

@@ -61,8 +61,8 @@ export default async function TaxonomiesPage({ searchParams }: { searchParams: P
   const error = typeof sp.error === "string" ? sp.error : "";
   const saved = sp.saved === "1";
   const deleted = sp.deleted === "1";
-  const categories = listCategories() as Item[];
-  const tags = listTags() as Item[];
+  const categories = (await listCategories()) as Item[];
+  const tags = (await listTags()) as Item[];
   return (
     <>
       {saved ? <p className="ok">已儲存。</p> : null}

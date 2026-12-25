@@ -1,23 +1,17 @@
 export const dynamic = "force-dynamic";
 
-import { getDb } from "@/lib/db.mjs";
+import { sitemapPosts } from "@/lib/db.mjs";
 import { canonical, imagesFromHtml, isoOffset, sitemapDocument, urlEntry } from "@/lib/sitemap.mjs";
 
-export function GET() {
-  const db = getDb();
-  const features = db
-    .prepare("SELECT updated_at, body_html, image_url FROM content WHERE type='page' AND status='publish' AND public_path=?")
-    .get("/features/") as { updated_at: string; body_html: string; image_url: string | null } | undefined;
-  const posts = db
-    .prepare("SELECT public_path, updated_at, body_html, image_url FROM content WHERE type='post' AND status='publish' ORDER BY published_local DESC")
-    .all() as { public_path: string; updated_at: string; body_html: string; image_url: string | null }[];
+export async function GET() {
+  const { features, posts } = await sitemapPosts();
   const entries: string[] = [];
   if (features) {
     entries.push(
       urlEntry(
         canonical("/features/"),
-        isoOffset(features.updated_at) || "2021-02-27T09:36:04+00:00",
-        imagesFromHtml(features.body_html, features.image_url),
+        isoOffset(features.updatedAt) || "2021-02-27T09:36:04+00:00",
+        imagesFromHtml(features.bodyHtml, features.imageUrl),
         "weekly",
         "0.7",
       ),
@@ -25,7 +19,7 @@ export function GET() {
   }
   for (const post of posts) {
     entries.push(
-      urlEntry(canonical(post.public_path), isoOffset(post.updated_at), imagesFromHtml(post.body_html, post.image_url), "weekly", "0.7"),
+      urlEntry(canonical(post.path), isoOffset(post.updatedAt), imagesFromHtml(post.bodyHtml, post.imageUrl), "weekly", "0.7"),
     );
   }
   const body = entries.join("\n");

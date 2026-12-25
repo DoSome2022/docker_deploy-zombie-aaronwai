@@ -11,7 +11,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "bad json" }, { status: 400 });
   }
   try {
-    const result = saveAutosave(body, user.id);
+    const result = await saveAutosave(body, user.id);
     if (!result) return Response.json({ skipped: true });
     return Response.json({ saved_at: result.created_at, unchanged: !!result.unchanged });
   } catch (error) {

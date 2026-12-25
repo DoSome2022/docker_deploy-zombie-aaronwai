@@ -3,7 +3,7 @@ import { userByToken } from "./db.mjs";
 
 export async function currentUser() {
   const jar = await cookies();
-  return userByToken(jar.get("aw_session")?.value || "");
+  return await userByToken(jar.get("aw_session")?.value || "");
 }
 
 export async function sessionToken() {

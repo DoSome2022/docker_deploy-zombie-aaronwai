@@ -1,6 +1,6 @@
   # Aaron 世界
   
-  使用 **Next.js、React、TypeScript 及 SQLite** 重建的繁體中文內容網站，將 WordPress 匯出資料轉為本地內容庫，並提供文章、媒體、留言及使用者管理後台。
+  使用 **Next.js、React、TypeScript 及 PostgreSQL** 重建的繁體中文內容網站，將 WordPress 匯出資料轉為無狀態內容庫，並提供文章、媒體、留言及使用者管理後台。
   
   本專案展示 WordPress → Next.js 的內容遷移、舊 URL 相容，以及將前台與管理功能整合於同一個全端應用的做法。
   
@@ -11,6 +11,7 @@
   - 文章列表、特色文章輪播、搜尋、分類、標籤、作者及月份彙整。
   - 文章內文、相關文章、前後篇導覽及留言。
   - 會員限定內容及會員結帳流程。
+  - 最新資訊：`/news/` 列表與文章頁（可選，Hang-v 資料庫驅動）。
   - SEO metadata、sitemaps、RSS 及 robots.txt。
   - 保留 `/wp-content/uploads/...` 媒體路徑，支援本地檔案及舊站媒體快取。
   
@@ -26,7 +27,9 @@
   
   - **Resend 或 SMTP**：寄送密碼重設及聯絡表單通知。
   - **Stripe Checkout**：會員方案付款與 webhook 狀態更新。
-  - **本地備份**：SQLite、uploads 及備份 manifest。
+  - **最新資訊**：`/news/` 列表頁與 `/news/[slug]/` 文章頁 + navbar 下拉，內容來自 Hang-v 的 PostgreSQL `news` 表。
+  - **Redis**：登入／留言／表單限流與「最新資訊」快取（可選，未設定自動降級）。
+  - **本地備份**：`pg_dump` 資料庫 dump + uploads（local 模式）及備份 manifest。
   
   ## 技術架構
   
@@ -34,8 +37,8 @@
   |---|---|
   | Frontend / Backend | Next.js 16 App Router、Server Actions、Route Handlers |
   | UI | React 19、TypeScript、CSS |
-  | 資料庫 | SQLite，使用 Node.js `node:sqlite` |
-  | 檔案儲存 | 本地 `data/uploads/` |
+  | 資料庫 | PostgreSQL（`pg`，連線池 + 交易）；本機開發用 compose postgres |
+  | 檔案儲存 | 阿里雲 OSS（可選；未設定時本地 `data/uploads/` 開發 fallback） |
   | HTML 清洗 | sanitize-html |
   | Email | Resend HTTP API 或 Nodemailer SMTP |
   | Payments | Stripe Checkout 及 webhook |
@@ -46,7 +49,7 @@
   
   ### 環境需求
   
-  - Node.js 24，或經本專案驗證且支援 `node:sqlite` 的相容版本。
+  - Node.js 22+（本專案驗證 22.20）。
   - npm。
   - 可寫入的本地檔案系統。
   
@@ -73,9 +76,9 @@
   
   開啟 [http://localhost:3000](http://localhost:3000)。管理入口為 `/admin/`；登入頁為 `/login/?next=/admin/`。
   
-  首次建立資料庫時，程式會從 `data/export/*.json` 匯入資料至 `data/site.sqlite`，並以 `ADMIN_PASSWORD` 設定本地 `admin` 帳戶。已有初始化紀錄的資料庫不會被匯出快照重新覆蓋。
+  首次建立資料庫時（空 PostgreSQL），程式會從 `data/export/*.json` 匯入資料，並以 `ADMIN_PASSWORD` 設定本地 `admin` 帳戶。已有初始化紀錄（`seed_version`／`import_version`）的資料庫不會被匯出快照重新覆蓋；schema 套用以 advisory lock 保護，可多程序安全啟動。
   
-  `ADMIN_PASSWORD` 只影響首次初始化。已有資料庫要改密碼，請使用後台使用者管理；單純更改環境變數不會重設現有帳戶。匯出快照不包含原 WordPress 使用者密碼，因此不能假設原站帳密可直接登入。
+  `ADMIN_PASSWORD` 只影響首次初始化。已有資料庫要改密碼，請使用後台使用者管理；單純更改環境變數不會重設現有帳戶。匯出快照不包含原 WordPress 使用者密碼；**從 MySQL 備份全量匯入的資料庫則保留原站密碼**（`$wp$`/phpass 格式，登入成功後自動升級為 scrypt），可直接用原站帳密登入。
   
   ## 常用指令
   
@@ -84,8 +87,9 @@
   | `npm run dev` | 啟動開發伺服器 |
   | `npm run build` | 建立 production build |
   | `npm start` | 啟動已建立的 production build |
-  | `npm run check` | 執行資料庫及 seed 基準自檢 |
+  | `npm run check` | 執行資料庫自檢（seed 或匯入庫皆支援） |
   | `npm run backup` | 備份資料庫及 uploads |
+  | `npm run import:wordpress` | 從 WordPress MySQL 備份全量匯入（見下節） |
   
   直接執行 Node.js 自檢／備份腳本時，如需載入 `.env.local`，可使用：
   
@@ -94,7 +98,7 @@
   node --env-file=.env.local scripts/backup.mjs
   ```
   
-  `npm run check` 包含對匯出快照的固定斷言，例如 120 篇文章、24 個頁面及特定排序。新增或修改內容後，這類斷言可能失敗；它不是完整 Unit、Integration 或 E2E 測試套件。自檢亦可能在尚未初始化時建立本地資料庫。
+  `npm run check` 對「export JSON seed」資料庫執行固定斷言（120 篇文章、24 個頁面及特定排序）；對「MySQL 全量匯入」資料庫改驗通用不變量（FK 完整、路徑格式、會員方案與首頁存在等），另驗證 WordPress 密碼演算法 fixture（phpass / `$wp$` / MD5）。新增或修改內容後，seed 模式斷言可能失敗；它不是完整 Unit、Integration 或 E2E 測試套件。自檢亦可能在尚未初始化時建立本地資料庫。
   
   ## 環境變數
   
@@ -102,21 +106,116 @@
   
   | 變數 | 用途 |
   |---|---|
-  | `ADMIN_PASSWORD` | 首次初始化本地管理員密碼 |
-  | `ADMIN_EMAIL` | 首次初始化本地管理員 Email |
+  | `ADMIN_PASSWORD` | 僅在「export JSON seed 建立全新資料庫」時讀取；已匯入 MySQL 備份的庫用原站密碼 |
+  | `ADMIN_EMAIL` | 同上，seed 時的 admin Email |
   | `NEXT_PUBLIC_SITE_URL` | 公開網站 base URL，用於 metadata、sitemap 及通知連結等 |
+  | `REDIS_URL` | 可選 Redis 連線（限流 + 快取）；未設定或連不上自動降級 |
+  | `DATA_DIR` | 資料目錄覆寫（Docker 內為 `/app/data`；只影響 dev uploads fallback） |
+  | `MYSQL_URL`、`WP_TABLE_PREFIX` | `npm run import:wordpress` 的來源 MySQL 與表前綴（預設 `wpyc_`） |
+  | `DATABASE_URL` | 主資料庫 PostgreSQL 連線（compose 內自動指向 postgres 服務；生產指向阿里雲 RDS） |
+  | `POSTGRES_USER`、`POSTGRES_PASSWORD`、`POSTGRES_DB` | compose postgres 服務的 dev 預設 |
+  | `OSS_REGION`、`OSS_BUCKET`、`OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET`、`OSS_PUBLIC_URL` | 可選 OSS 媒體儲存；五個全設才算啟用 |
+  | `OSS_KEY_PREFIX` | OSS object key 前綴，預設 `aaronwai/data/uploads`（bucket 內按專案分資料夾） |
   | `RESEND_API_KEY` | 啟用 Resend Email |
   | `SMTP_HOST`、`SMTP_PORT`、`SMTP_SECURE` | SMTP 連線設定 |
   | `SMTP_USER`、`SMTP_PASS` | SMTP 認證設定 |
   | `MAIL_FROM`、`CONTACT_EMAIL` | 寄件者及聯絡通知收件設定 |
   | `STRIPE_SECRET_KEY`、`STRIPE_WEBHOOK_SECRET` | Stripe Checkout 與 webhook 設定 |
   | `STRIPE_CURRENCY` | 付款幣別，預設 `hkd` |
+| `HANGS_DATABASE_URL` | 「最新資訊」頁面與下拉的 PostgreSQL 連線字串（Hang-v 資料庫，僅讀取 `news` 表）；未設定即隱藏 | 
+| `HANGS_NEWS_COUNT` | navbar 下拉顯示的新聞數量，預設 `6`，上限 `20` |
   | `PAYMENT_WEBHOOK_SECRET` | 手動付款 webhook 路徑的驗簽設定 |
   | `TRUSTED_PROXY_HOPS` | 可信 reverse proxy 層數，預設 `0` |
   | `BACKUP_KEEP` | 保留的本地備份數量，預設 `7` |
   | `BACKUP_DIR` | 備份目錄，預設 `backups/` |
   
   Email 及付款整合需要自行提供服務設定。未設定 Stripe 時，結帳只建立待處理的本地會員紀錄，不會完成真實扣款。現有 Stripe Checkout 使用單次付款模式，不應描述為已完成自動續訂系統。
+
+### 最新資訊（可選）
+
+`/news/` 列表頁、`/news/[slug]/` 文章頁與 navbar 下拉直接以 `pg` 連線 Hang-v 的 PostgreSQL `news` 表，只對 `status='published'` 發 SELECT，按 `published_at DESC NULLS LAST, created_at DESC` 排序。內容與 Hang-v 的「最新資訊」是同一份資料，但在本專案內顯示；文章內文為純文字、保留段落換行。列表每頁 24 篇分頁，並輸出 `news-sitemap.xml`。
+
+- 未設定 `HANGS_DATABASE_URL`、連線失敗或沒有已發佈文章時，下拉與文章自動隱藏或回 404，不影響網站其他功能。
+- 連線池每 process 最多 3 條連線，查詢 5 秒 timeout；結果快取 5 分鐘，失敗後 60 秒內不再重試。
+- 建議為此用途建立唯讀資料庫角色，並以 RDS IP 白名單限制來源；本專案不會對該資料庫寫入。
+
+### 從 WordPress 備份全量匯入（可選）
+
+從原 cPanel WordPress 站的 **Duplicator 備份**（`installer.php` + `*_archive.zip`）全量匯入：文章（含草稿/private/future）、頁面、修訂、全部留言、使用者（**保留原站密碼 hash，可直接用原密碼登入**；登入成功後自動升級為 scrypt）、分類/tags、PMPro 會員級別與會籍、AIOSEO meta，以及全部媒體檔案。WP 內容中的 pmpro 會員保護會轉成 `members_only`（前台 server 端 gate，未登入不會進 HTML）；WPForms/SWPM/歷史訂單不在範圍，保留於原備份。
+
+步驟（需要 Docker）：
+
+```bash
+# 1. 停止 app
+# 2. 備份現況
+npm run backup
+
+# 3. 解出 SQL dump 與媒體（bsdtar 直接 strip wp-content/uploads/ 前綴）
+Z=~/Downloads/<你的備份>.zip
+mkdir -p data/import
+unzip -p "$Z" 'dup-installer/dup-database__*.sql' > data/import/dup-database.sql
+bsdtar -xf "$Z" -C data/uploads --strip-components 2 'wp-content/uploads/*'
+
+# 4. 起一次性 MySQL 容器還原 dump（wpyc_ 前綴；init 需數分鐘）
+docker compose --profile import up -d --wait mysql
+
+# 5. 清空資料庫並匯入（腳本只在空庫執行；失敗會 rollback 可重跑）
+#    首次匯入直接跑即可；重匯要先移除 pg_data volume 重開 postgres
+docker compose up -d --wait postgres
+npm run import:wordpress
+
+# 6. 自檢 + 起 app
+npm run check
+npm run dev
+
+# 7. 清理 MySQL 容器與 volume
+docker compose --profile import rm -sf mysql
+docker volume rm <project>_mysql_import
+```
+
+- 匯入以**單一交易**寫入 PostgreSQL（advisory lock 防並發）；來源資料與目標計數會在腳本內驗證並印出摘要。
+- 匯入後 `settings.import_version` 標記使 export JSON seed 永不覆蓋；重匯需移除 `pg_data` volume 重開 postgres 再跑一次。
+- 磁碟需求：zip 1.65GB + 解壓後 uploads 約 2.1GB（含兩個合共約 1.4GB 的 `.mov` 影片）。`BACKUP_KEEP=7` 的備份會重複計算 uploads，空間緊張時調低保留數。
+
+### Redis（可選）
+
+設定 `REDIS_URL` 後：
+
+- **限流**：登入／重設／留言／聯絡表單改用 Redis 原子 Lua 固定窗口（IP + 全域雙鍵）；Redis 不可用時自動降級到 PostgreSQL `rate_limit_events`（bucket 級 advisory lock）。
+- **快取**：「最新資訊」查詢（`aw:news:*`，TTL 5 分鐘；DB 錯誤不入快取）。
+- **健康檢查**：`/api/health` 回 `{status, db, redis}` — DB down → 503；Redis down → 200 `degraded`（fail-open，非故障）；皆 up → 200 `ok`。
+
+### 本地 Docker
+
+```bash
+NEXT_PUBLIC_SITE_URL=http://localhost:3001 docker compose up -d --build
+# http://localhost:3001（app）+ 127.0.0.1:6390（redis）+ 127.0.0.1:5437（postgres）
+```
+
+- image 只含程式碼；只有 `./data/uploads` 以 bind mount 掛入 `/app/data/uploads`（未設定 OSS 時的開發 fallback），資料庫狀態全在 postgres 服務，app 容器本身無狀態。
+- `NEXT_PUBLIC_SITE_URL` 是 build arg（內嵌於 build），改網域需重新 build；compose 預設 `http://localhost:3001`。
+- healthcheck 用 `wget /api/health`；資料在 PostgreSQL，NPM 後方可水平擴展多個 app instance（schema 初始化有 advisory lock、session 在 DB、限流可用 Redis）。
+- MySQL 服務只在 `--profile import` 時啟動，日常 `docker compose up -d` 不會帶起。
+
+### OSS 媒體（可選，上線前執行一次）
+
+```bash
+# 1. 在 .env.local 填好 OSS_REGION / OSS_BUCKET / OSS_ACCESS_KEY_ID / OSS_ACCESS_KEY_SECRET / OSS_PUBLIC_URL
+# 2. 預覽會上傳甚麼（不需 key）
+npm run upload:media -- --dry-run
+# 3. 上傳現有媒體（冪等，head 檢查已存在的會跳過，可中斷重跑）
+npm run upload:media
+```
+
+- object key 佈局：`aaronwai/data/uploads/<rel>`（`OSS_KEY_PREFIX` 可改）；公開讀取靠 bucket policy / CDN。
+- 上傳後前台 `/wp-content/uploads/*` 會 302 到 OSS；後台上傳的新媒體直接進 OSS；刪除媒體同步刪 OSS 物件。
+- bucket 建議開版本控管或 lifecycle 作為媒體備份。
+
+### 無狀態架構
+
+- **app 容器零狀態**：所有內容、使用者、session、留言、會員、審計都在 PostgreSQL；Redis 只做快取與限流（可選）；媒體在 OSS（可選，未設定時用本地 uploads fallback）。
+- 生產環境把 `DATABASE_URL` 指向阿里雲 RDS、設定五個 `OSS_*` 變數即可；同一 image 不需改動。
+- SQLite（`data/site.sqlite`）已退役，驗證完成後可刪除舊檔。
   
   ## 目錄結構
   
@@ -143,13 +242,13 @@
   npm start
   ```
   
-  使用支援 Node.js、持久本地磁碟及 SQLite 的部署環境。`data/site.sqlite`、其 WAL 相關檔案及 `data/uploads/` 必須保留，不能在 redeploy 時被清除。現有本地儲存架構不適合直接部署到無持久磁碟的執行環境；多 instance 部署亦需另行設計資料庫及媒體共享策略。
+  應用程式本身無狀態：所有資料在 PostgreSQL（`DATABASE_URL`，生產指向阿里雲 RDS），媒體在 OSS（設定後）。`data/uploads/` 只是未設定 OSS 時的開發 fallback。NPM 反向代理後方可水平擴展多個 app instance；schema 初始化以 advisory lock 保護、session 存於資料庫、限流可用 Redis。
   
   正式環境需設定管理員密碼、正確公開 URL、HTTPS，以及符合實際 reverse proxy 的設定。使用 Email 或 Stripe 時，另設定寄件服務、公開 webhook URL及對應金鑰；付款 endpoint 為 `/api/webhooks/payment`。
   
   ### 舊站媒體依賴
   
-  媒體路由先讀 `data/uploads/`；找不到時，會向 `https://aaronwai.com/wp-content/uploads/...` 抓取並嘗試快取。因此，本地資料庫已獨立並不代表所有圖片已完成搬遷。
+  媒體路由先讀 `data/uploads/`（支援串流與 `Range`/206，可服務大影片）；找不到時直接 302 到 `https://aaronwai.com/wp-content/uploads/...`。全量匯入後 1438 個媒體檔已在本地；若未做匯入，本地資料庫獨立並不代表所有圖片已搬遷。
   
   切換原域名或關閉舊 WordPress 前，先補齊媒體並驗證引用。若新站本身部署在 `aaronwai.com`，現有 fallback 可能再次指向同一個 Next.js 路由；應先備齊檔案，或調整程式使用獨立的 legacy origin。
   

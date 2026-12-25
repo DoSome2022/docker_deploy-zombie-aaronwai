@@ -1,0 +1,89 @@
+# 本地 Docker 環境（Docker Desktop / macOS）
+# 日常：docker compose up -d --build   （app + postgres + redis；mysql 只在匯入時用 profile 起）
+# 匯入：docker compose --profile import up -d --wait mysql
+# 生產：DATABASE_URL 指向阿里雲 RDS、媒體可選 OSS（見 .env.example），同一套 image。
+services:
+  app:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3001}
+    env_file: .env.local
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-awpostgres}@postgres:5432/${POSTGRES_DB:-aaronwai}
+      DATA_DIR: /app/data
+      REDIS_URL: redis://redis:6379/0
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3001}
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+    ports:
+      - "3001:3000"
+    volumes:
+      # 只掛 uploads（dev fallback）；資料庫狀態在 postgres，app 本體無狀態
+      - ./data/uploads:/app/data/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-awpostgres}
+      POSTGRES_DB: ${POSTGRES_DB:-aaronwai}
+    ports:
+      - "127.0.0.1:5437:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6390:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # 只在匯入 WordPress 備份時使用（profiles: import）
+  mysql:
+    image: mysql:8.0
+    profiles: ["import"]
+    command:
+      - "--default-authentication-plugin=mysql_native_password"
+      - "--max_allowed_packet=256M"
+      - "--character-set-server=utf8mb4"
+      - "--collation-server=utf8mb4_unicode_520_ci"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-awimport}
+      MYSQL_DATABASE: wordpress
+    ports:
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - mysql_import:/var/lib/mysql
+      - ./data/import/dup-database.sql:/docker-entrypoint-initdb.d/01-dup.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      start_period: 120s
+      retries: 10
+
+volumes:
+  pg_data:
+  mysql_import:

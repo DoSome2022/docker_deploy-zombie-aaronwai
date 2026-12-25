@@ -7,7 +7,7 @@ const display = Josefin_Sans({ subsets: ["latin"], weight: ["400", "600", "700"]
 const body = Nunito({ subsets: ["latin"], weight: ["400", "600", "700"], style: ["normal", "italic"], variable: "--font-body" });
 
 export async function generateMetadata(): Promise<Metadata> {
-  const settings = siteSettings();
+  const settings = await siteSettings();
   return {
     metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://aaronwai.com"),
     title: { default: settings.siteTitle, template: "%s" },

@@ -7,3 +7,5 @@ data/uploads
 .env.local
 tsconfig.tsbuildinfo
 backups/
+
+data/import/

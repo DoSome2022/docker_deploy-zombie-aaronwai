@@ -18,9 +18,9 @@ export default async function RevisionsPage({ searchParams }: { searchParams: Pr
   const sp = await searchParams;
   const id = typeof sp.id === "string" ? sp.id : "";
   const error = typeof sp.error === "string" ? sp.error : "";
-  const content = id ? getById(id) : null;
+  const content = id ? await getById(id) : null;
   if (!content) return <p className="notice">找不到文章。<a href="/admin/">返回</a></p>;
-  const revisions = listRevisions(id) as { id: string; title: string; excerpt: string; status: string; note: string | null; created_at: string }[];
+  const revisions = (await listRevisions(id)) as { id: string; title: string; excerpt: string; status: string; note: string | null; created_at: string }[];
   return (
     <>
       <h1>修訂記錄：{content.title}</h1>

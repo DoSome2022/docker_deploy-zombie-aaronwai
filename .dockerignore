@@ -1,0 +1,12 @@
+node_modules
+.next
+data
+backups
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+*.tsbuildinfo
+.DS_Store
+README.md

@@ -29,7 +29,7 @@ export default async function MediaPage({ searchParams }: { searchParams: Promis
   const error = typeof sp.error === "string" ? sp.error : "";
   const saved = sp.saved === "1";
   const deleted = sp.deleted === "1";
-  const media = listMedia() as MediaRow[];
+  const media = (await listMedia()) as MediaRow[];
   return (
     <>
       <h1>媒體庫</h1>

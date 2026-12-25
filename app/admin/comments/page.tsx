@@ -13,7 +13,7 @@ export default async function CommentsPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const error = typeof sp.error === "string" ? sp.error : "";
   const saved = sp.saved === "1";
-  const rows = listAdminComments();
+  const rows = await listAdminComments();
   return (
     <>
       <h1>留言</h1>

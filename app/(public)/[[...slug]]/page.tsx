@@ -20,6 +20,7 @@ import {
   commentsFor,
   getByPath,
   getMapping,
+  hasActiveMembership,
   homePosts,
   incrementViews,
   latestPosts,
@@ -108,7 +109,7 @@ function breadcrumbsFor(items: { name: string; path: string }[]) {
 export async function generateMetadata({ params, searchParams }: { params: Promise<Params>; searchParams: Promise<Query> }): Promise<Metadata> {
   const { slug } = await params;
   const sp = await searchParams;
-  const settings = siteSettings();
+  const settings = await siteSettings();
   const siteTitle = settings.siteTitle || "Aaron 世界";
   if (one(sp.s) != null) {
     const query = String(one(sp.s) || "").trim();
@@ -119,7 +120,7 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
     };
   }
   if (!slug?.length) {
-    const home = getByPath("/");
+    const home = await getByPath("/");
     return {
       title: settings.homeMetaTitle || home?.metaTitle || `Home Posts Slider - ${siteTitle}`,
       description: settings.homeMetaDescription || undefined,
@@ -128,7 +129,7 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
     };
   }
   if (slug[0] === "category" && slug[1]) {
-    const cat = listCategories().find((item: { slug: string; name: string; description?: string }) => item.slug === decodeURIComponent(slug[1]));
+    const cat = (await listCategories()).find((item: { slug: string; name: string; description?: string }) => item.slug === decodeURIComponent(slug[1]));
     if (!cat) return { title: `找不到這頁 - ${siteTitle}` };
     return {
       title: `${cat.name} - ${siteTitle}`,
@@ -137,12 +138,12 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
     };
   }
   if (slug[0] === "author" && slug[1]) {
-    const author = getAuthor(decodeURIComponent(slug[1]));
+    const author = await getAuthor(decodeURIComponent(slug[1]));
     return { title: author ? `${author.display_name} - ${siteTitle}` : `找不到這頁 - ${siteTitle}` };
   }
   if (slug[0] === "tag" && slug[1]) {
     const tagSlug = decodeURIComponent(slug[1]);
-    const tag = (listTags() as { slug: string; name: string; description?: string }[]).find((item) => item.slug === tagSlug);
+    const tag = (await listTags() as { slug: string; name: string; description?: string }[]).find((item) => item.slug === tagSlug);
     if (!tag) return { title: `找不到這頁 - ${siteTitle}` };
     return {
       title: `${tag.name} - ${siteTitle}`,
@@ -158,13 +159,13 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
   if (slug[0] === "features") {
     return { title: `特色 - ${siteTitle}`, alternates: { canonical: canonicalUrl("/features/") } };
   }
-  const content = getByPath(toPath(slug));
+  const content = await getByPath(toPath(slug));
   if (!content) return { title: `找不到這頁 - ${siteTitle}` };
   const locked = content.path.startsWith("/會員會籍戶口/") || content.path === "/login/" || content.membersOnly;
   const pageTitle = content.metaTitle || `${content.title} - ${siteTitle}`;
   return {
     title: pageTitle,
-    description: metaText(content.metaDescription || content.excerpt),
+    description: locked ? "會員限定內容，登入或加入會籍後即可閱讀。" : metaText(content.metaDescription || content.excerpt),
     alternates: { canonical: canonicalUrl(content.path) },
     robots: locked || one(sp.preview) === "1" ? { index: false, follow: false } : { index: true, follow: true },
     openGraph: { title: pageTitle, url: canonicalUrl(content.path), images: content.image ? [content.image] : undefined },
@@ -181,8 +182,8 @@ function Frame({ children, sidebar = true }: { children: React.ReactNode; sideba
   );
 }
 
-function HomeGrid({ page }: { page: number }) {
-  const data = homePosts(page);
+async function HomeGrid({ page }: { page: number }) {
+  const data = await homePosts(page);
   if (outOfRange(page, data.total, data.pageSize)) notFound();
   return (
     <Frame>
@@ -193,18 +194,18 @@ function HomeGrid({ page }: { page: number }) {
   );
 }
 
-function Variant({ kind, page = 1, base = "/" }: { kind: string; page?: number; base?: string }) {
+async function Variant({ kind, page = 1, base = "/" }: { kind: string; page?: number; base?: string }) {
   const hrefFor = (n: number) => (n === 1 ? base : `${base}page/${n}/`);
   if (kind === "slider") {
     return (
       <>
-        <Slider posts={sliderPosts()} />
+        <Slider posts={await sliderPosts()} />
         <HomeGrid page={1} />
       </>
     );
   }
   if (kind === "minimal") {
-    const data = minimalPosts(page, 10);
+    const data = await minimalPosts(page, 10);
     if (outOfRange(page, data.total, data.pageSize)) notFound();
     return (
       <Frame sidebar={false}>
@@ -214,11 +215,11 @@ function Variant({ kind, page = 1, base = "/" }: { kind: string; page?: number; 
     );
   }
   if (kind === "carousel") {
-    const data = minimalPosts(page, 10);
+    const data = await minimalPosts(page, 10);
     if (outOfRange(page, data.total, data.pageSize)) notFound();
     return (
       <>
-        <Slider posts={sliderPosts()} />
+        <Slider posts={await sliderPosts()} />
         <Frame sidebar={false}>
           <PostCards posts={data.rows} columns={1} />
           <Pager page={page} total={data.total} pageSize={10} href={hrefFor} />
@@ -227,8 +228,8 @@ function Variant({ kind, page = 1, base = "/" }: { kind: string; page?: number; 
     );
   }
   if (kind === "categories") {
-    const cats = listCategories().filter((cat: { count: number }) => cat.count > 0);
-    const data = latestPosts({ limit: 6 });
+    const cats = (await listCategories()).filter((cat: { count: number }) => cat.count > 0);
+    const data = await latestPosts({ limit: 6 });
     return (
       <Frame sidebar={false}>
         <Slider posts={data.rows} />
@@ -241,7 +242,7 @@ function Variant({ kind, page = 1, base = "/" }: { kind: string; page?: number; 
     );
   }
   if (kind === "cols2") {
-    const data = twoColumnPosts(page);
+    const data = await twoColumnPosts(page);
     if (outOfRange(page, data.total, data.pageSize)) notFound();
     return (
       <Frame sidebar={false}>
@@ -257,7 +258,7 @@ function Variant({ kind, page = 1, base = "/" }: { kind: string; page?: number; 
     sidebar: { columns: 2, pageSize: 13, sidebar: true, ad: true },
   };
   const config = configs[kind] || configs.cols3;
-  const data = stickyTimelinePosts(page, config.pageSize);
+  const data = await stickyTimelinePosts(page, config.pageSize);
   if (outOfRange(page, data.total, data.pageSize)) notFound();
   return (
     <Frame sidebar={config.sidebar}>
@@ -277,11 +278,11 @@ export default async function SitePage({ params, searchParams }: { params: Promi
   if (search != null && (parts.length === 0 || (parts[0] === "page" && parts.length === 2))) {
     const page = parts.length === 2 ? asPage(parts[1]) : asPage(one(sp.paged) || "1");
     if (!page) notFound();
-    const settings = siteSettings();
+    const settings = await siteSettings();
     if (!search.trim()) {
       return <Frame sidebar={false}><h1>Search results for: &quot;&quot;</h1><p className="notice">請輸入關鍵字。</p></Frame>;
     }
-    const result = listPosts({ search, page, pageSize: 10 });
+    const result = await listPosts({ search, page, pageSize: 10 });
     if (outOfRange(page, result.total, result.pageSize)) notFound();
     return (
       <Frame sidebar={false}>
@@ -294,7 +295,7 @@ export default async function SitePage({ params, searchParams }: { params: Promi
   }
 
   if (parts.length === 0) {
-    const settings = siteSettings();
+    const settings = await siteSettings();
     return (
       <>
         <Variant kind="slider" />
@@ -309,7 +310,7 @@ export default async function SitePage({ params, searchParams }: { params: Promi
     if (page === 1) redirect("/");
     return (
       <>
-        <Slider posts={sliderPosts()} />
+        <Slider posts={await sliderPosts()} />
         <HomeGrid page={page} />
       </>
     );
@@ -319,9 +320,9 @@ export default async function SitePage({ params, searchParams }: { params: Promi
     const page = parts.length === 3 ? asPage(parts[2]) : 1;
     if (!page) notFound();
     if (parts.length === 3 && page === 1) redirect("/features/");
-    const data = stickyTimelinePosts(page, 13);
+    const data = await stickyTimelinePosts(page, 13);
     if (outOfRange(page, data.total, data.pageSize)) notFound();
-    const settings = siteSettings();
+    const settings = await siteSettings();
     return (
       <Frame sidebar={false}>
         <PostCards posts={data.rows} columns={1} />
@@ -333,12 +334,12 @@ export default async function SitePage({ params, searchParams }: { params: Promi
 
   if (parts.length === 1 || (parts.length === 3 && parts[1] === "page")) {
     const basePath = `/${decodeURIComponent(parts[0])}/`;
-    const variantContent = getByPath(basePath);
+    const variantContent = await getByPath(basePath);
     if (variantContent?.type === "page" && HOME_LAYOUT[variantContent.slug]) {
       const page = parts.length === 3 ? asPage(parts[2]) : 1;
       if (!page) notFound();
       if (parts.length === 3 && page === 1) redirect(basePath);
-      const settings = siteSettings();
+      const settings = await siteSettings();
       return (
         <>
           <Variant kind={HOME_LAYOUT[variantContent.slug]} page={page} base={basePath} />
@@ -350,16 +351,16 @@ export default async function SitePage({ params, searchParams }: { params: Promi
 
   if (parts[0] === "category" && parts[1] && (parts.length === 2 || (parts.length === 4 && parts[2] === "page"))) {
     const catSlug = decodeURIComponent(parts[1]);
-    const cat = listCategories().find((item: { slug: string }) => item.slug === catSlug);
+    const cat = (await listCategories()).find((item: { slug: string }) => item.slug === catSlug);
     if (!cat) notFound();
     const page = parts.length === 4 ? asPage(parts[3]) : 1;
     if (!page || (parts.length === 4 && page === 1)) {
       if (page === 1) redirect(`/category/${cat.slug}/`);
       notFound();
     }
-    const result = listPosts({ category: cat.slug, page, pageSize: 10 });
+    const result = await listPosts({ category: cat.slug, page, pageSize: 10 });
     if (outOfRange(page, result.total, result.pageSize)) notFound();
-    const settings = siteSettings();
+    const settings = await siteSettings();
     return (
       <Frame sidebar={false}>
         <h1>{cat.name}</h1>
@@ -373,14 +374,14 @@ export default async function SitePage({ params, searchParams }: { params: Promi
 
   if (parts[0] === "tag" && parts[1] && (parts.length === 2 || (parts.length === 4 && parts[2] === "page"))) {
     const tagSlug = decodeURIComponent(parts[1]);
-    const tag = (listTags() as { slug: string; name: string; description?: string }[]).find((item) => item.slug === tagSlug);
+    const tag = (await listTags() as { slug: string; name: string; description?: string }[]).find((item) => item.slug === tagSlug);
     if (!tag) notFound();
     const page = parts.length === 4 ? asPage(parts[3]) : 1;
     if (!page) notFound();
     if (parts.length === 4 && page === 1) redirect(`/tag/${encodeURIComponent(tag.slug)}/`);
-    const result = listPosts({ tag: tagSlug, page, pageSize: 10 });
+    const result = await listPosts({ tag: tagSlug, page, pageSize: 10 });
     if (outOfRange(page, result.total, result.pageSize)) notFound();
-    const settings = siteSettings();
+    const settings = await siteSettings();
     return (
       <Frame sidebar={false}>
         <h1>{tag.name}</h1>
@@ -393,12 +394,12 @@ export default async function SitePage({ params, searchParams }: { params: Promi
 
   if (parts[0] === "author" && parts[1] && (parts.length === 2 || (parts.length === 4 && parts[2] === "page"))) {
     const authorSlug = decodeURIComponent(parts[1]);
-    const author = getAuthor(authorSlug);
+    const author = await getAuthor(authorSlug);
     if (!author) notFound();
     const page = parts.length === 4 ? asPage(parts[3]) : 1;
     if (!page) notFound();
     if (parts.length === 4 && page === 1) redirect(`/author/${author.slug}/`);
-    const result = listPosts({ author: author.slug, page, pageSize: 10 });
+    const result = await listPosts({ author: author.slug, page, pageSize: 10 });
     if (outOfRange(page, result.total, result.pageSize)) notFound();
     return (
       <Frame>
@@ -414,22 +415,28 @@ export default async function SitePage({ params, searchParams }: { params: Promi
   }
 
   const path = toPath(parts);
-  const mapping = getMapping(path);
+  const mapping = await getMapping(path);
   if (mapping?.action === "redirect" && mapping.target_path) redirect(mapping.target_path);
   if (mapping?.action === "gone") notFound();
-  let content = getByPath(path);
+  const content = await getByPath(path);
   if (!content) notFound();
   const preview = one(sp.preview) === "1" && user?.role === "admin";
   if (!isPublic(content) && !preview) notFound();
+  // 會員限定 gate：內文已從 WP 全量匯入，必須在 server 端擋下，不能進 HTML/RSC payload。
+  // 注意：會員判斷必須是已 await 的 boolean（Promise 是 truthy 會洩漏內文）。
+  const memberAllowed = user?.id ? await hasActiveMembership(user.id, content.metadata?.membershipLevels || []) : false;
+  if (content.membersOnly && user?.role !== "admin" && !memberAllowed) {
+    return <MembersOnlyGate content={content} />;
+  }
   if (content.type === "post" && isPublic(content) && !preview) {
-    incrementViews(content.id);
+    await incrementViews(content.id);
   }
   if (content.type === "page" && HOME_LAYOUT[content.slug]) return <Variant kind={HOME_LAYOUT[content.slug]} />;
   if (content.path === "/login/") return <Login sp={sp} />;
   if (content.path === "/contact/") return <Contact body={content.body} sp={sp} />;
   if (content.path.startsWith("/會員會籍戶口/")) return <Membership content={content} user={user} sp={sp} />;
   if (content.type === "post") return <Single content={content} sp={sp} user={user} />;
-  const settings = siteSettings();
+  const settings = await siteSettings();
   return (
     <Frame sidebar={false}>
       <h1>{content.title}</h1>
@@ -529,10 +536,25 @@ function Contact({ body, sp }: { body: string; sp: Query }) {
   );
 }
 
-function Membership({ content, user, sp }: { content: { path: string; title: string; metadata?: { shortcode?: string }; slug: string }; user: { id: string; display_name: string; email?: string } | null; sp: Query }) {
+function MembersOnlyGate({ content }: { content: { title: string; path: string; image?: string | null; imageAlt?: string } }) {
+  return (
+    <Frame sidebar={false}>
+      <article className="single-article">
+        <h1>{content.title}</h1>
+        {content.image ? <img className="single-hero" src={content.image} alt={content.imageAlt || content.title} /> : null}
+        <p className="notice">
+          這篇是會員限定內容。請先 <a href={`/login/?next=${encodeURIComponent(content.path)}`}>登入</a>
+          ，或到 <a href="/會員會籍戶口/會員會籍程度/">會員會籍程度</a> 選擇適合的會籍。
+        </p>
+      </article>
+    </Frame>
+  );
+}
+
+async function Membership({ content, user, sp }: { content: { path: string; title: string; metadata?: { shortcode?: string }; slug: string }; user: { id: string; display_name: string; email?: string } | null; sp: Query }) {
   const code = content.metadata?.shortcode || "";
-  const plans = listPlans();
-  const memberships = user ? membershipsFor(user.id) : [];
+  const plans = await listPlans();
+  const memberships = user ? await membershipsFor(user.id) : [];
   const error = one(sp.error);
   if (!user && code !== "pmpro_levels" && content.path !== "/會員會籍戶口/會員會籍程度/") {
     return <Frame sidebar={false}><h1>{content.title}</h1><p className="notice"><a href={`/login/?next=${encodeURIComponent(content.path)}`}>Log in to edit your profile.</a></p></Frame>;
@@ -543,7 +565,7 @@ function Membership({ content, user, sp }: { content: { path: string; title: str
       {error ? <p className="error">{error}</p> : null}
       {code === "pmpro_levels" || content.slug === "會員會籍程度" ? (
         <>
-          <p className="notice">會員會籍程度尚未從公開匯出還原。公開資料沒有級別名稱或價錢。這裡不會顯示估出來的方案，也不會扣款。</p>
+          <p className="notice">以下會籍已從原 WordPress 網站匯入。{stripeConfigured() ? "結帳會透過 Stripe 安全付款。" : "付款供應商未連接，結帳只會建立「待處理」會籍。"}</p>
           {plans.length ? <ul>{plans.map((plan: { id: string; name: string; rules: { price?: number | null; note?: string } }) => <li key={plan.id}>{plan.name}{plan.rules.price == null ? "（未標價）" : ` ${plan.rules.price}`}</li>)}</ul> : <p>目前沒有已匯入的會籍級別。</p>}
         </>
       ) : null}
@@ -570,7 +592,7 @@ function Membership({ content, user, sp }: { content: { path: string; title: str
         </form>
       ) : null}
       {code === "pmpro_invoice" ? (
-        user && paymentEventsFor(user.id).length ? <ul>{paymentEventsFor(user.id).map((event: { event_id: string; status: string; processed_at: string }) => <li key={event.event_id}>{event.processed_at} {event.status}</li>)}</ul> : <p>沒有發票。</p>
+        user && (await paymentEventsFor(user.id)).length ? <ul>{(await paymentEventsFor(user.id)).map((event: { event_id: string; status: string; processed_at: string }) => <li key={event.event_id}>{event.processed_at} {event.status}</li>)}</ul> : <p>沒有發票。</p>
       ) : null}
       {code === "pmpro_billing" ? (
         <p className="notice">{stripeConfigured() ? "信用卡資料由 Stripe 安全處理，本網站不保存卡號。" : "沒有保存信用卡。付款供應商未連接。"}</p>
@@ -596,16 +618,16 @@ function Membership({ content, user, sp }: { content: { path: string; title: str
   );
 }
 
-function Single({ content, sp, user }: { content: { id: string; title: string; path: string; slug?: string; type?: string; body: string; excerpt?: string; image?: string | null; imageAlt?: string; caption?: string; publishedLocal?: string | null; updatedAt?: string; authorName?: string; authorSlug?: string; categories?: { slug: string; name: string; color: string }[]; tags?: { slug: string; name: string }[]; readMinutes?: number | null; views?: number | null; commentStatus?: string; membersOnly?: boolean; sticky?: boolean; commentCount?: number; metaTitle?: string | null; metaDescription?: string | null; metadata?: { readSource?: string } }; sp: Query; user: { display_name?: string; email?: string } | null }) {
+async function Single({ content, sp, user }: { content: { id: string; title: string; path: string; slug?: string; type?: string; body: string; excerpt?: string; image?: string | null; imageAlt?: string; caption?: string; publishedLocal?: string | null; updatedAt?: string; authorName?: string; authorSlug?: string; categories?: { slug: string; name: string; color: string }[]; tags?: { slug: string; name: string }[]; readMinutes?: number | null; views?: number | null; commentStatus?: string; membersOnly?: boolean; sticky?: boolean; commentCount?: number; metaTitle?: string | null; metaDescription?: string | null; metadata?: { readSource?: string } }; sp: Query; user: { display_name?: string; email?: string } | null }) {
   const note = one(sp.comment);
   const messages: Record<string, string> = {
     pending: "留言已送出，等待審核。",
     rate: "太頻密，請稍後再試。",
     invalid: "請填名稱和有效電郵。",
   };
-  const related = relatedPosts(content, 3);
-  const adjacent = adjacentPosts(content);
-  const settings = siteSettings();
+  const related = await relatedPosts(content, 3);
+  const adjacent = await adjacentPosts(content);
+  const settings = await siteSettings();
   const shareUrl = canonicalUrl(content.path);
   const shareTitle = encodeURIComponent(content.title);
   return (
@@ -626,7 +648,6 @@ function Single({ content, sp, user }: { content: { id: string; title: string; p
           {(content.categories || []).map((cat) => <a key={cat.slug} href={`/category/${cat.slug}/`} style={{ background: cat.color, color: cat.color.toLowerCase() === "#fdd948" ? "#242323" : "#fff" }}>{cat.name}</a>)}
           {(content.tags || []).map((tag) => <a key={tag.slug} href={`/tag/${encodeURI(tag.slug)}/`}>{tag.name}</a>)}
         </div>
-        {content.membersOnly ? <p className="notice">這篇在匯出時是會員限定。公開匯出只有限制提示，沒有正文。</p> : null}
         <Prose html={content.body || ""} />
         <section id="show-comments" className="comments epcl-comments hidden">
           <div id="comments" className="section hosted">
@@ -724,8 +745,8 @@ function Single({ content, sp, user }: { content: { id: string; title: string; p
   );
 }
 
-function CommentList({ contentId }: { contentId: string }) {
-  const comments = commentsFor(contentId) as { id: string; name: string; body: string; createdAt: string }[];
+async function CommentList({ contentId }: { contentId: string }) {
+  const comments = await commentsFor(contentId) as { id: string; name: string; body: string; createdAt: string }[];
   if (!comments.length) return <p>未有留言。</p>;
   return (
     <div>

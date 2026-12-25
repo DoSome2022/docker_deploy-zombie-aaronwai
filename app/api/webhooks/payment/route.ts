@@ -24,8 +24,8 @@ export async function POST(request: Request) {
     const membershipId = typeof metadata.membership_id === "string" ? metadata.membership_id : typeof object.client_reference_id === "string" ? object.client_reference_id : null;
 
     if (event.type === "checkout.session.completed" && sessionId) {
-      if (membershipId) setMembershipProviderRef(membershipId, sessionId);
-      recordPaymentEvent({
+      if (membershipId) await setMembershipProviderRef(membershipId, sessionId);
+      await recordPaymentEvent({
         provider: "stripe",
         eventId: event.id || `stripe:${sessionId}`,
         subscriptionRef: sessionId,
@@ -35,7 +35,7 @@ export async function POST(request: Request) {
       return Response.json({ ok: true });
     }
     if ((event.type === "checkout.session.expired" || event.type === "checkout.session.async_payment_failed") && sessionId) {
-      recordPaymentEvent({
+      await recordPaymentEvent({
         provider: "stripe",
         eventId: event.id || `${event.type}:${sessionId}`,
         subscriptionRef: sessionId,
@@ -58,7 +58,7 @@ export async function POST(request: Request) {
   }
   const body = JSON.parse(raw) as { id?: string; status?: string; subscription_ref?: string };
   if (!body.id || !body.status) return Response.json({ error: "missing event id" }, { status: 400 });
-  const result = recordPaymentEvent({
+  const result = await recordPaymentEvent({
     provider: "manual",
     eventId: body.id,
     subscriptionRef: body.subscription_ref,

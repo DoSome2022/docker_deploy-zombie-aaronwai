@@ -1,5 +1,6 @@
 import { logoutAction } from "@/lib/actions";
 import { gallery, getFooterMenu, getNavMenu, listCategories, listMonths, popularPosts, widgetSettings } from "@/lib/db.mjs";
+import { getLatestNews } from "@/lib/news";
 import { assetUrl, formatDate, monthLabel } from "@/lib/html.mjs";
 import { sanitizeHtml } from "@/lib/sanitize.mjs";
 import { SubmitButton } from "./submit";
@@ -32,8 +33,9 @@ function srcSet(card: Card) {
     .join(", ");
 }
 
-export function Header({ user }: { user: { display_name: string; role?: string } | null }) {
-  const nav = getNavMenu() as MenuItem[];
+export async function Header({ user }: { user: { display_name: string; role?: string } | null }) {
+  const nav = (await getNavMenu()) as MenuItem[];
+  const news = await getLatestNews();
   return (
     <header className="site-header">
       <div className="wrap topbar">
@@ -64,6 +66,19 @@ export function Header({ user }: { user: { display_name: string; role?: string }
               ) : null}
             </li>
           ))}
+          {news.length ? (
+            <li>
+              <a href="/news/">最新資訊</a>
+              <div className="sub news">
+                {news.map((item) => (
+                  <a key={item.slug} className="news-link" href={`/news/${item.slug}/`}>
+                    <span className="news-title">{item.title}</span>
+                    {item.publishedAt ? <time className="news-date" dateTime={item.publishedAt}>{item.publishedAt}</time> : null}
+                  </a>
+                ))}
+              </div>
+            </li>
+          ) : null}
           <li>{user ? <a href="/會員會籍戶口/">{user.display_name}</a> : <a href="/login/">Log In</a>}</li>
           {user?.role === "admin" ? <li><a href="/admin/">管理</a></li> : null}
           <li>
@@ -139,11 +154,11 @@ export function Pager({ page, total, pageSize, href }: { page: number; total: nu
   );
 }
 
-export function Sidebar() {
-  const settings = widgetSettings();
-  const popular = popularPosts(settings.count);
-  const categories = listCategories().filter((cat: { count: number }) => cat.count > 0);
-  const months = listMonths();
+export async function Sidebar() {
+  const settings = await widgetSettings();
+  const popular = await popularPosts(settings.count);
+  const categories = (await listCategories()).filter((cat: { count: number }) => cat.count > 0);
+  const months = await listMonths();
   return (
     <aside className="sidebar">
       <section className="widget">
@@ -192,11 +207,12 @@ export function Sidebar() {
   );
 }
 
-export function Footer() {
-  const settings = widgetSettings();
-  const popular = popularPosts(settings.footerCount);
-  const categories = listCategories().filter((cat: { count: number }) => cat.count > 0);
-  const shots = gallery();
+export async function Footer() {
+  const settings = await widgetSettings();
+  const popular = await popularPosts(settings.footerCount);
+  const categories = (await listCategories()).filter((cat: { count: number }) => cat.count > 0);
+  const shots = await gallery();
+  const footerMenu = (await getFooterMenu()) as MenuItem[];
   return (
     <footer>
       <section className="subscribe" style={{ backgroundImage: "linear-gradient(rgba(20,20,20,.55), rgba(20,20,20,.55)), url(/wp-content/uploads/2020/04/bg-subscribe.jpg)" }}>
@@ -232,7 +248,7 @@ export function Footer() {
         <section className="widget">
           <h2>選單</h2>
           <div className="soc-list">
-            {(getFooterMenu() as MenuItem[]).map((item) => (
+            {footerMenu.map((item) => (
               <a key={`${item.label}-${item.href}`} href={item.href}>{item.label}</a>
             ))}
           </div>

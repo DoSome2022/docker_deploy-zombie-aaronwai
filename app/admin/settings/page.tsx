@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const saved = sp.saved === "1";
-  const settings = siteSettings();
+  const settings = await siteSettings();
   const mail = mailConfigured();
   const stripe = stripeConfigured();
   return (

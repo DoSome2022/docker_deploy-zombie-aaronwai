@@ -9,7 +9,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const user = await currentUser();
   if (!user) redirect("/login/?next=/admin/");
   if (user.role !== "admin") redirect("/");
-  if (process.env.NODE_ENV === "production" && usesDefaultAdminPassword()) {
+  if (process.env.NODE_ENV === "production" && (await usesDefaultAdminPassword())) {
     redirect("/change-password/?next=/admin/");
   }
   return (

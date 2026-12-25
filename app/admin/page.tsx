@@ -6,12 +6,12 @@ import { stripeConfigured } from "@/lib/stripe";
 export const dynamic = "force-dynamic";
 
 export default async function AdminHome() {
-  const rows = listAdminContent();
-  const summary = migrationSummary();
-  const gaps = blockedItems();
-  const plans = listPlans();
+  const rows = await listAdminContent();
+  const summary = await migrationSummary();
+  const gaps = await blockedItems();
+  const plans = await listPlans();
   const user = await currentUser();
-  const defaultPassword = usesDefaultAdminPassword();
+  const defaultPassword = await usesDefaultAdminPassword();
   return (
     <>
       <h1>內容</h1>

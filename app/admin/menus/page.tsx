@@ -7,8 +7,8 @@ export default async function MenusPage({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const error = typeof sp.error === "string" ? sp.error : "";
   const saved = sp.saved === "1";
-  const navText = menuToText(getNavMenu());
-  const footerText = menuToText(getFooterMenu());
+  const navText = menuToText(await getNavMenu());
+  const footerText = menuToText(await getFooterMenu());
   return (
     <>
       <h1>選單</h1>

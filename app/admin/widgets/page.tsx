@@ -1,5 +1,5 @@
 import { saveWidgetsAction } from "@/lib/actions";
-import { getByPath, getDb, popularPosts, widgetSettings } from "@/lib/db.mjs";
+import { getByPath, popularPosts, publishedPostChoices, widgetSettings } from "@/lib/db.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -14,15 +14,15 @@ export default async function WidgetsPage({ searchParams }: { searchParams: Prom
   const sp = await searchParams;
   const error = typeof sp.error === "string" ? sp.error : "";
   const saved = sp.saved === "1";
-  const settings = widgetSettings();
-  const preview = popularPosts(settings.count) as { id: string; title: string; views?: number | null; path: string }[];
-  const manualCheck = settings.manualPaths.map((item) => {
-    const post = getByPath(item) as { title: string; type: string; status: string } | null;
-    return { path: item, title: post?.title || null, ok: !!post && post.type === "post" && post.status === "publish" };
-  });
-  const allPosts = getDb()
-    .prepare("SELECT title, public_path FROM content WHERE type='post' AND status='publish' ORDER BY published_local DESC")
-    .all() as { title: string; public_path: string }[];
+  const settings = await widgetSettings();
+  const preview = (await popularPosts(settings.count)) as { id: string; title: string; views?: number | null; path: string }[];
+  const manualCheck = await Promise.all(
+    settings.manualPaths.map(async (item) => {
+      const post = (await getByPath(item)) as { title: string; type: string; status: string } | null;
+      return { path: item, title: post?.title || null, ok: !!post && post.type === "post" && post.status === "publish" };
+    }),
+  );
+  const allPosts = (await publishedPostChoices()) as { title: string; path: string }[];
   return (
     <>
       <h1>Widget 設定</h1>
@@ -85,9 +85,9 @@ export default async function WidgetsPage({ searchParams }: { searchParams: Prom
             <thead><tr><th>標題</th><th>路徑</th></tr></thead>
             <tbody>
               {allPosts.map((post) => (
-                <tr key={post.public_path}>
+                <tr key={post.path}>
                   <td>{post.title}</td>
-                  <td><code>{post.public_path}</code></td>
+                  <td><code>{post.path}</code></td>
                 </tr>
               ))}
             </tbody>

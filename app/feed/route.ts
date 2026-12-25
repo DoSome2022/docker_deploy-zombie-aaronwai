@@ -35,8 +35,8 @@ function rssLink(url: string, slug?: string) {
 
 export async function GET() {
   const site = siteBase();
-  const settings = siteSettings();
-  const { rows } = latestPosts({ limit: 10 }) as { rows: FeedPost[] };
+  const settings = await siteSettings();
+  const { rows } = (await latestPosts({ limit: 10 })) as { rows: FeedPost[] };
   const lastBuild = rows[0]?.publishedLocal ? rfc822(rows[0].publishedLocal) : rfc822("2026-01-01T00:00:00");
   const items = rows
     .map((post) => {

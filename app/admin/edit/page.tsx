@@ -11,12 +11,12 @@ export default async function EditPage({ searchParams }: { searchParams: Promise
   const id = typeof sp.id === "string" ? sp.id : "";
   const error = typeof sp.error === "string" ? sp.error : "";
   const saved = sp.saved === "1";
-  const content = id ? getById(id) : null;
+  const content = id ? await getById(id) : null;
   if (id && !content) return <p>找不到這篇。</p>;
-  const cats = listCategories();
-  const tags = listTags();
-  const media = listMedia();
-  const revisions = content ? listRevisions(content.id) : [];
+  const cats = await listCategories();
+  const tags = await listTags();
+  const media = await listMedia();
+  const revisions = content ? await listRevisions(content.id) : [];
   const selectedCats = new Set((content?.categories || []).map((cat: { slug: string }) => cat.slug));
   const selectedTags = new Set((content?.tags || []).map((tag: { slug: string }) => tag.slug));
   const mediaOptions = media.map((item: { id: string; url: string; alt: string }) => ({ id: item.id, url: item.url, alt: item.alt || "" }));
@@ -49,6 +49,7 @@ export default async function EditPage({ searchParams }: { searchParams: Promise
             <option value="publish">publish</option>
             <option value="draft">draft</option>
             <option value="future">future</option>
+            <option value="private">private</option>
             <option value="trash">trash</option>
           </select>
         </div>

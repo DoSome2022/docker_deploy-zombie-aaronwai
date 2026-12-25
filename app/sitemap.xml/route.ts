@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 
-import { getDb } from "@/lib/db.mjs";
+import { sitemapLastmods } from "@/lib/db.mjs";
 import { isoOffset, sitemapDocument, sitemapIndexEntry } from "@/lib/sitemap.mjs";
 import { siteBase } from "@/lib/html.mjs";
 
@@ -10,16 +10,13 @@ const FIXED_LASTMOD: Record<string, string> = {
   "post_tag-sitemap.xml": "2025-07-31T02:04:35+00:00",
 };
 
-function lastmodOf(sql: string) {
-  const row = getDb().prepare(sql).get() as { d?: string | null } | undefined;
-  return isoOffset(row?.d || "");
-}
-
-export function GET() {
+export async function GET() {
   const site = siteBase();
+  const lastmods = await sitemapLastmods();
   const entries: [string, string | undefined][] = [
-    ["post-sitemap.xml", lastmodOf("SELECT max(updated_at) d FROM content WHERE type='post' AND status='publish'")],
-    ["page-sitemap.xml", lastmodOf("SELECT max(updated_at) d FROM content WHERE type='page' AND status='publish'")],
+    ["post-sitemap.xml", isoOffset(lastmods.post || "")],
+    ["page-sitemap.xml", isoOffset(lastmods.page || "")],
+    ["news-sitemap.xml", undefined],
     ["pp_video_block-sitemap.xml", FIXED_LASTMOD["pp_video_block-sitemap.xml"]],
     ["category-sitemap.xml", FIXED_LASTMOD["category-sitemap.xml"]],
     ["post_tag-sitemap.xml", FIXED_LASTMOD["post_tag-sitemap.xml"]],
