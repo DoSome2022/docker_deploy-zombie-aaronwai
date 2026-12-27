@@ -125,15 +125,28 @@
 - **做**:用戶生產 log(寶塔 Docker)見 `[news] detail query failed: d is not a function`;定位到 `lib/news.ts` `getNewsBySlug` 內 `const cached = slugCache.get(slug)` **遮蔽**咗頂部匯入嘅 `cached()` 函數,第 176 行 call 咗個 Map 值;改名 `slugHit`,tsc 通過,本地實測 `/news/news-2393/` HTTP 200 + 內容正常、錯誤消失。
 - **為甚麼**:變數遮蔽令每次開新聞詳情頁都 throw,靠 catch 兜住所以網站冇死、只係新聞詳情一直攞唔到內容;minify 後變數名變 `d` 令訊息難以直接辨認。另 log 嘅 `Server Reference ID ... Received "x"` 判斷為外部掃描器探測噪音(真正 action ID 係長 hash),待用戶確認實際撳掣有冇受影響。
 
+## 2026-12-27(晚上:生產上線調試 + 死圖修復)
+
+### compose DATABASE_URL 改由 .env 提供
+- **做**:`docker-compose.yml` app 原本硬編碼 DATABASE_URL 指去本機 postgres;改為 `${DATABASE_URL:-dev 預設}`(commit 0770d52),伺服器喺 `.env`(gitignore)設一次即指向 RDS,密碼唔入 repo。
+- **為甚麼**:用戶要求唔好喺 compose/override 硬編碼密碼,要由環境檔取值。
+
+### 生產「冇數據」排查
+- **做**:排錯鏈 — login 頁 404 → sitemap 空 → health「db up」(連住隻空庫)→ printenv 見 DATABASE_URL 指去本機 postgres 且密碼空 → 伺服器缺 `.env.local` 令 `docker compose up` 失敗 → 補齊 `.env`(RDS URL)+ `.env.local`(HANGS_*/TRUSTED_PROXY_HOPS)後 app 連上 RDS;外部驗證:文章 sitemap 121、page sitemap 24(含 login)、login 頁 200、首頁出到最新文章、news 詳情正常(5158dc8 修復已上線)。
+- **為甚麼**:每次改動都經 curl sitemap/health 由外部驗證實際狀態,唔好淨係信「改完了」;本機 postgres 空庫 seed 亦因容器內無 posts.json 而跳過,進一步印證要直接連 RDS。
+
+### 媒體上 OSS(死圖修復)
+- **做**:`npm run upload:media` 上傳 1438 個媒體檔(1.55GB)到 OSS bucket `ite-teacher-fold`(key 前綴 `aaronwai/data/uploads`),成功 1438/1438。
+- **為甚麼**:DNS 已切去新站,舊站 fallback(aaronwai.com 302)會指向自己變死 loop;媒體必須上 OSS,前台 `/wp-content/uploads/*` 302 到 OSS 先有圖。
+
 ---
 
 ## 待辦 / 下一步
 
 | 事項 | 狀態 |
 |---|---|
-| news bug 修復 + `fix-mojibake.mjs` commit/push 去 GitHub,伺服器 pull + rebuild | ⬜ 待用戶確認部署方式後執行 |
-| RDS 白名單加入輕量伺服器 IP(43.132.219.22) | ⬜ 部署連線前做 |
-| 生產部署:app 已上寶塔 Docker + NPM;剩 SSL / DNS 切換 | 🔶 進行中 |
-| `npm run upload:media` 上傳 1.55GB 媒體到 OSS | ⬜ 待用戶確認後執行 |
-| 舊站 fallback(aaronwai.com 302)功成身退 | ⬜ 等部署完成 |
+| RDS `ite_admin` 密碼疑似空 → 控制台重設強密碼 + 更新伺服器 `.env` | 🔴 待用戶處理 |
+| 伺服器 `.env.local` 加 OSS 五變數 + 重啟(死圖修復下半場) | ⬜ 待用戶處理 |
+| NEXT_PUBLIC_SITE_URL rebuild(`.env` 加 `NEXT_PUBLIC_SITE_URL=https://aaronwai.com` → `docker compose build app`) | ⬜ 待做 |
+| 舊站 fallback(aaronwai.com 302)功成身退 | ⬜ 等媒體驗證完成 |
 | 舊 `data/site.sqlite` 刪除(rollback 工件) | ⬜ 等用戶確認無問題 |
