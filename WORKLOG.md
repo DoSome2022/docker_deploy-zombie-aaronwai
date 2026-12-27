@@ -1,6 +1,6 @@
 # 工作記錄 (Work Log)
 
-本記錄涵蓋 aaronwai 專案從「了解現況」到「無狀態化 + OSS + GitHub 發佈」的全部工作。
+本記錄涵蓋 aaronwai 專案從「了解現況」到「無狀態化 + OSS + GitHub 發佈 + RDS 上雲」的全部工作。
 時間以香港時間 (HKT, UTC+8) 為準。每條記錄說明**做了甚麼**與**為甚麼這樣做**。
 
 ---
@@ -97,13 +97,43 @@
 - **做**:一個 commit(56 檔,+5578/−1783)推送到 `github.com:DoSome2022/docker_deploy-zombie-aaronwai`(origin 從 OscarLoOscar/aaronwai 改指);HTTPS 推送失敗後改走用戶已設定好的 SSH key。
 - **為甚麼**:用戶要求把專案放上 GitHub;推送前確認 `.env.local`/DB/uploads/備份全部被 gitignore,密鑰掃描零命中。
 
+## 2026-12-26(第四天:RDS 選型與方向確認)
+
+### 檢視 cPanel 備份
+- **做**:檢視用戶下載嘅 Duplicator 備份(`installer.php` + 1.65GB archive),確認內含 80 張 `wpyc_` 表嘅 MySQL dump(9.6MB、utf8mb4、MyISAM),抽出嚟驗證過無 `CREATE DATABASE`/`USE` 語句。
+- **為甚麼**:用戶想把舊站數據搬去阿里雲,先確認手上備份嘅性質,先決定搬法。
+
+### RDS 選型確認
+- **做**:用戶建立咗 RDS **PostgreSQL** 實例(香港,`pgm-3ns197emu97m4y1ieo`,庫 aaronwai、帳號 ite_admin);一度以為 WordPress 需要 MySQL 而建議轉買,確認專案已係 **Next.js + PostgreSQL** 架構(Phase 2,見 12-24 記錄)後,保留 PG 實例重用,並確認用戶只想「先數據入 RDS、部署遲啲」。
+- **為甚麼**:本專案資料層已係 PG,RDS PG 先係正確選擇;避免用戶錯買 MySQL 實例浪費錢。
+
+## 2026-12-27(第五天:數據上雲 + mojibake 修復 + news bug)
+
+### 數據入 RDS(PG16)
+- **做**:確認本地 compose PG 數據完好(計數 5/121/25/46/128/223/3/11)→ `pg_dump --format=custom --no-owner`(412K)→ 經 postgres:16 容器 `pg_restore --clean --if-exists --no-owner` 還原去 RDS;白名單/外網連通性先測通,再還原 + 驗證計數一致。
+- **為甚麼**:RDS 版本同本地一致(PG16),dump/restore 最穩陣;restore 經同版本容器執行,避開本機冇 pg_dump/pg_restore 嘅版本問題。
+
+### 發現全庫中文 mojibake
+- **做**:RDS 驗證時發現中文標題全係「å¹¾å...」式亂碼;字節分析確認係 UTF-8 被當 Latin-1 再編碼嘅**雙重編碼**;逐層排查(dump 字節乾淨 e5b9be... → MySQL 容器已係 mojibake c3a5c2b9...)鎖定根因。
+- **為甚麼**:Duplicator dump **無 `SET NAMES`** 語句,MySQL 容器 entrypoint 以 latin1(即 MySQL 版 cp1252)連接收 UTF-8 字節 → 落庫時雙重編碼;匯入腳本照單全收。之前只驗證咗計數、冇抽查中文,所以一路冇發現。
+
+### mojibake 修復(336 欄位)
+- **做**:新增 `scripts/fix-mojibake.mjs` —— 逐字元逆向映射(≤0xFF 直接映射 + cp1252 0x80-0x9F 特殊映射表),安全守衛:只修「全字元可映射 + 解碼結果含 CJK」嘅值,真中文/emoji/Latin 文本一律不動;`--dry-run` 確認後正式修復 **336 個欄位**,計數不變、重掃零殘留。另喺 `data/import/dup-database.sql` 開頭加 `SET NAMES utf8mb4` 根治將來嘅重匯入。修復後重新 dump → 重新還原 RDS,中文全部正常(「幾十年黎,有咩淘汰極都仲有?」)。
+- **為甚麼**:SQL 層 `convert_to(WIN1252)` 會因 cp1252 未定義字節(0x81/0x8D/0x8F/0x90/0x9D)報錯,必須 Node 字節級逆向;守衛確保唔會誤傷合法 Latin 文本(如 Café)。
+
+### 修復 news 詳情頁 bug(生產 log 發現)
+- **做**:用戶生產 log(寶塔 Docker)見 `[news] detail query failed: d is not a function`;定位到 `lib/news.ts` `getNewsBySlug` 內 `const cached = slugCache.get(slug)` **遮蔽**咗頂部匯入嘅 `cached()` 函數,第 176 行 call 咗個 Map 值;改名 `slugHit`,tsc 通過,本地實測 `/news/news-2393/` HTTP 200 + 內容正常、錯誤消失。
+- **為甚麼**:變數遮蔽令每次開新聞詳情頁都 throw,靠 catch 兜住所以網站冇死、只係新聞詳情一直攞唔到內容;minify 後變數名變 `d` 令訊息難以直接辨認。另 log 嘅 `Server Reference ID ... Received "x"` 判斷為外部掃描器探測噪音(真正 action ID 係長 hash),待用戶確認實際撳掣有冇受影響。
+
 ---
 
 ## 待辦 / 下一步
 
 | 事項 | 狀態 |
 |---|---|
+| news bug 修復 + `fix-mojibake.mjs` commit/push 去 GitHub,伺服器 pull + rebuild | ⬜ 待用戶確認部署方式後執行 |
+| RDS 白名單加入輕量伺服器 IP(43.132.219.22) | ⬜ 部署連線前做 |
+| 生產部署:app 已上寶塔 Docker + NPM;剩 SSL / DNS 切換 | 🔶 進行中 |
 | `npm run upload:media` 上傳 1.55GB 媒體到 OSS | ⬜ 待用戶確認後執行 |
-| 生產部署:阿里雲 RDS + NPM 反代 + SSL | ⬜ 未開始 |
-| 舊站 fallback(aaronwai.com 302)功成身退 | ⬜ 等 OSS 上傳完成 |
+| 舊站 fallback(aaronwai.com 302)功成身退 | ⬜ 等部署完成 |
 | 舊 `data/site.sqlite` 刪除(rollback 工件) | ⬜ 等用戶確認無問題 |

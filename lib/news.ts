@@ -156,8 +156,8 @@ export async function getNewsBySlug(slug: string): Promise<NewsArticle | null> {
 
   const slot = globalThis as NewsGlobal;
   const slugCache = (slot.__awNewsSlugCache ||= new Map());
-  const cached = slugCache.get(slug);
-  if (cached && cached.expires > Date.now()) return cached.data;
+  const slugHit = slugCache.get(slug);
+  if (slugHit && slugHit.expires > Date.now()) return slugHit.data;
 
   const pool = getPool();
   if (!pool) return null;
