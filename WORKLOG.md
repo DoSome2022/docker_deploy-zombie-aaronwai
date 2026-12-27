@@ -146,7 +146,6 @@
 | 事項 | 狀態 |
 |---|---|
 | RDS `ite_admin` 密碼疑似空 → 控制台重設強密碼 + 更新伺服器 `.env` | 🔴 待用戶處理 |
-| 伺服器 `.env.local` 加 OSS 五變數 + 重啟(死圖修復下半場) | ⬜ 待用戶處理 |
 | NEXT_PUBLIC_SITE_URL rebuild(`.env` 加 `NEXT_PUBLIC_SITE_URL=https://aaronwai.com` → `docker compose build app`) | ⬜ 待做 |
-| 舊站 fallback(aaronwai.com 302)功成身退 | ⬜ 等媒體驗證完成 |
+| 舊站 fallback(aaronwai.com 302)功成身退 | ⬜ 等用戶確認舊站可關 |
 | 舊 `data/site.sqlite` 刪除(rollback 工件) | ⬜ 等用戶確認無問題 |
