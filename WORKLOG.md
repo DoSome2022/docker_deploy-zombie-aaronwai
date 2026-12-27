@@ -139,6 +139,10 @@
 - **做**:`npm run upload:media` 上傳 1438 個媒體檔(1.55GB)到 OSS bucket `ite-teacher-fold`(key 前綴 `aaronwai/data/uploads`),成功 1438/1438。
 - **為甚麼**:DNS 已切去新站,舊站 fallback(aaronwai.com 302)會指向自己變死 loop;媒體必須上 OSS,前台 `/wp-content/uploads/*` 302 到 OSS 先有圖。
 
+### 特色圖片路徑 mojibake 補漏
+- **做**:用戶回報「溫泉」「環保餐具的好處」特色圖死圖;排查發現 `content.image_url`/`media.original_path` 路徑欄位仲有 mojibake(DB 存 `/2024/02/åœ–ç‰‡-1.jpg`,OSS 檔名係正確中文「圖片-1.jpg」,兩者唔夾);`fix-mojibake.mjs` 補返呢兩個路徑欄位(commit 43e5cc9),喺伺服器 app 容器內直接跑修復 RDS **66 欄位**;抽查 4 張圖 + 兩篇文章頁全部 200。
+- **為甚麼**:修復腳本第一版只覆蓋文字欄位,漏咗路徑欄位;路徑亂碼同 OSS 正確檔名唔夾 → 死圖。以後新欄位加落 TARGETS 前要先 scan 一次。
+
 ---
 
 ## 待辦 / 下一步
