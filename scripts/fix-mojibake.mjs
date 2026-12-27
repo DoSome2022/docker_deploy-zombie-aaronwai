@@ -39,20 +39,29 @@ function repair(s) {
 }
 
 const TARGETS = [
-  ["content", "id", ["title", "body_html", "excerpt", "meta_title", "meta_description", "image_alt", "image_caption", "metadata"]],
-  ["content_revisions", "id", ["title", "body_html", "excerpt", "meta_title", "meta_description", "image_alt", "image_caption", "categories", "tags", "note"]],
+  ["content", "id", ["title", "body_html", "excerpt", "meta_title", "meta_description", "image_url", "image_alt", "image_caption", "metadata"]],
+  ["content_revisions", "id", ["title", "body_html", "excerpt", "meta_title", "meta_description", "image_url", "image_alt", "image_caption", "categories", "tags", "note"]],
   ["users", "id", ["display_name", "bio", "url"]],
   ["comments", "id", ["body", "author_snapshot"]],
   ["taxonomies", "id", ["name", "description"]],
-  ["media", "id", ["alt", "caption"]],
+  ["media", "id", ["original_path", "alt", "caption", "metadata"]],
   ["settings", "key", ["value"]],
   ["membership_plans", "id", ["name", "rules"]],
   ["roles", "id", ["name"]],
 ];
 
-const client = new pg.Client({
-  connectionString: process.env.DATABASE_URL || "postgresql://postgres:awpostgres@127.0.0.1:5437/aaronwai",
-});
+// DATABASE_URL（本地 compose 預設）優先；否則用 PG* 環境變數（配合外部 prompt 密碼，避免 URL 特殊字元問題）
+const client = new pg.Client(
+  process.env.DATABASE_URL
+    ? { connectionString: process.env.DATABASE_URL }
+    : {
+        host: process.env.PGHOST || "127.0.0.1",
+        port: Number(process.env.PGPORT || 5432),
+        user: process.env.PGUSER || "postgres",
+        password: process.env.PGPASSWORD || "",
+        database: process.env.PGDATABASE || "aaronwai",
+      }
+);
 
 await client.connect();
 const report = [];
